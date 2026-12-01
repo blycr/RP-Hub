@@ -1315,7 +1315,7 @@ const app = createApp({
                     const source = data?.data || data;
                     if (!source || typeof source.name !== 'string' || !source.name.trim()) throw new Error('角色卡缺少有效名称');
                     const avatar = await cardUtils.blobToDataUrl(new Blob([buffer], { type: 'image/png' }));
-                    const char = await importCharacterData(data, avatar, { activate: false });
+                    const char = await importCharacterData(data, avatar, { activate: false, fromSquare: true });
                     try {
                         const index = characters.value.findIndex(item => item.uuid === char.uuid);
                         if (!await selectCharacter(index, false, { silent: true })) throw new Error('切换未完成');
@@ -8753,7 +8753,7 @@ const app = createApp({
             editingWorldInfo.data.keys = parseWorldInfoKeysText(worldInfoKeysText.value, editingWorldInfo.data.useRegex);
         };
 
-        const importCharacterData = async (rawData, avatarUrl, { askImageGeneration = true, activate = true } = {}) => {
+        const importCharacterData = async (rawData, avatarUrl, { askImageGeneration = true, activate = true, fromSquare = false } = {}) => {
             const imported = cardUtils.parseImportedCharacterCard(rawData);
             const char = {
                 name: imported.name,
@@ -8786,10 +8786,30 @@ const app = createApp({
             // ============================================================
             const pending = window.__rphub_pending_plaza_card__;
             if (pending && pending.cardId) {
-                const importedName = typeof char.name === 'string' ? char.name : '';
-                const matchByName = pending.name === importedName;
-                const isRecent = Number.isFinite(pending.receivedAt) && Date.now() - pending.receivedAt < 120000;
-                if (matchByName && isRecent) {
+                const importedName = typeof char.name === 'string' ? char.name.trim() : '';
+                const pendingName = typeof pending.name === 'string' ? pending.name.trim() : '';
+                const normalizeImportName = (raw) => String(raw || '')
+                    .normalize('NFKC')
+                    .toLowerCase()
+                    .replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu, '')
+                    .replace(/[（(【\[][^）)】\]]*(?:更新|版本|v\d|同人|重制|重置|修复|完整|终极)[^）)】\]]*[）)】\]]/gi, '')
+                    .replace(/(?:^|[\s_\-·|])(?:v|ver\.?)\s*\d+(?:\.\d+)*/gi, '')
+                    .replace(/\d{1,4}[./年-]\d{1,2}(?:[./月-]\d{1,2})?日?\s*更新/gi, '')
+                    .replace(/[\s\p{P}\p{S}]+/gu, '')
+                    .trim();
+                const normPending = normalizeImportName(pendingName);
+                const normImported = normalizeImportName(importedName);
+                const matchExact = Boolean(pendingName && importedName && pendingName === importedName);
+                const matchNormalized = Boolean(
+                    normPending.length >= 2 && normImported.length >= 2
+                    && (normPending === normImported
+                        || (Math.min(normPending.length, normImported.length) >= 3
+                            && (normPending.includes(normImported) || normImported.includes(normPending))))
+                );
+                const ageMs = Number.isFinite(pending.receivedAt) ? Date.now() - pending.receivedAt : Infinity;
+                const isRecent = ageMs >= 0 && ageMs < 120000;
+                const isImmediateSquareImport = fromSquare === true && ageMs >= 0 && ageMs < 30000;
+                if (isRecent && (matchExact || matchNormalized || isImmediateSquareImport)) {
                     char.plazaId = pending.cardId;
                     char.plazaImportedAt = Date.now();
                     char.plazaLastKnownUpdatedAt = pending.updatedAt || null;
