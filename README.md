@@ -7,7 +7,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![DaisyUI](https://img.shields.io/badge/DaisyUI-5A0EF8?logo=daisyui&logoColor=white)](https://daisyui.com/)
 
-基于 [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub)（当前基线：上游 `2.0.6` / `9124647`）的纯前端定制站点，数据保存在浏览器本地 IndexedDB，在线地址：[https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/)。
+基于 [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub)（当前基线：上游 `2.0.7` / `639b130`）的纯前端定制站点，数据保存在浏览器本地 IndexedDB，在线地址：[https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/)。
 
 > 变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
@@ -86,7 +86,6 @@ RP-Hub/
 │       ├── rphub-api-adapters.js     # Chat Completions / Responses / Embeddings 协议适配器
 │       ├── data-services.js          # 存储、记忆、上下文、分支与 UI 模板状态
 │       ├── runtime-services.js       # 消息渲染、用量统计与空间管理
-│       ├── presence.js               # 上游惰性文件（已禁用）
 │       ├── update-check.js           # 上游惰性文件（已禁用）
 │       ├── ui-components.js          # 选择器、侧边栏与弹窗组件
 │       └── app.js                    # 主应用入口、供应商注册表与业务状态

@@ -6,6 +6,28 @@
 
 ---
 
+## [2.0.7-custom.1] - 2026-12-20
+
+### 概述（Overview）
+同步上游 `STA1N156/RP-Hub` `2.0.7`（`639b130`）长对话性能与增量存储重构，并将内置万相广场地址切换至 `https://rphforum.sta1n.cn/`，同时完整保留所有定制能力（无限多供应商路由、OpenCode Go 会话隔离、上下文预算/滞回裁剪、工坊/小说桥接、无外部 CDN 本地静态交付，不引入明文云备份与远程更新心跳）。
+
+### 新增（Added）
+- 为聊天记录、经典总结记忆、Token 用量记录及小说书架引入 IndexedDB 分块增量写入（`prepareListSave`、`setStoredValues`、`saveUsageRecord`、`pauseWrites` 及书架 `version: 2` 按书存储），避免长对话每次保存序列化整份历史。
+- 新增 `ChatMessageRow` 离屏测量占位、`v-memo` 细粒度缓存、`parseMessage` / `historyStyleCache` 解析缓存与 `forEachHistoryMessage` 分片异步遍历，显著降低超长对话滚动与发送前组装开销。
+- 新增字号连续滑块与实时预览气泡（`fontSizeRange`），生图尺寸选择器支持比例可视化展示，聊天与菜单过渡动画统一优化。
+- 新增 `assets/images/sta1n.png` 并移除已废弃的 `assets/js/presence.js`。
+
+### 改进（Improved）
+- 万相广场默认地址更新为 `https://rphforum.sta1n.cn/`（过渡期同时兼容原 `https://rphforum.zeabur.app` 来源握手）。
+- 角色卡工坊与小说生成页（“墨韵 · 造梦”）同步上游 `2.0.7` 交互与无障碍优化（ESC / 点击外部关闭、章节定位过渡、TreeWalker 搜索高亮与加载失败保护提示），并保留工坊模型推理面板与小说页供应商实时同步。
+- 统一启动角色恢复与手动切换流程（均走 `selectCharacter`），在存储读取失败或写回中断时阻止空白状态覆盖既有数据。
+
+### 修复（Fixed）
+- 修复对末尾用户消息点击重新生成时误删已完成上一轮总结记忆的问题。
+- 修复 `imageGenKey` 恢复期间在全局数据未读完前提前触发写入的问题。
+
+---
+
 ## [2.0.6-custom.10] - 2026-12-01
 
 ### 概述（Overview）
