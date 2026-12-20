@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, parseConfig, validateTarget } from './worker.mjs';
 
-const site = 'https://rp.blycr.xyz';
+const site = 'https://blycr.github.io';
 const provider = 'https://api.example.com';
 const token = 't'.repeat(40);
 const env = {

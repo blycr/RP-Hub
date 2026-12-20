@@ -21,7 +21,7 @@ function extractSlice(source, startMarker, endMarker) {
 
 function createProviderTestHarness(initialSettings = {}, initialMemory = {}, options = {}) {
     const windowObj = {
-        location: { href: 'https://rp.blycr.xyz/', origin: 'https://rp.blycr.xyz' },
+        location: { href: 'https://blycr.github.io/RP-Hub/', origin: 'https://blycr.github.io' },
         RPHubApiAdapters: null,
         RPHubBuiltinContent: { imageStyleArtists: [] },
         RPHubConfig: null,
@@ -308,7 +308,7 @@ test('app.js novel bridge responds with exact origin and syncs live provider upd
     };
     const novelIframe = {
         getAttribute: (name) => (name === 'src' ? 'novel/index.html' : null),
-        src: 'https://rp.blycr.xyz/novel/index.html',
+        src: 'https://blycr.github.io/RP-Hub/novel/index.html',
         contentWindow: novelWindow,
     };
     const listeners = {};
@@ -323,7 +323,7 @@ test('app.js novel bridge responds with exact origin and syncs live provider upd
         window: {
             addEventListener: (type, fn) => { listeners[type] = fn; },
         },
-        location: { href: 'https://rp.blycr.xyz/', origin: 'https://rp.blycr.xyz' },
+        location: { href: 'https://blycr.github.io/RP-Hub/', origin: 'https://blycr.github.io' },
         document: {
             documentElement: { dataset: { appTheme: 'light' } },
             getElementById: () => null,
@@ -391,12 +391,12 @@ test('app.js novel bridge responds with exact origin and syncs live provider upd
 
     // Exact origin + iframe source receives settings snapshot with exact targetOrigin
     listeners.message({
-        origin: 'https://rp.blycr.xyz',
+        origin: 'https://blycr.github.io',
         source: novelWindow,
         data: { type: 'REQUEST_RPHUB_API_SETTINGS', requestId: 'req-2' },
     });
     assert.equal(postedToNovel.length, 1);
-    assert.equal(postedToNovel[0].targetOrigin, 'https://rp.blycr.xyz');
+    assert.equal(postedToNovel[0].targetOrigin, 'https://blycr.github.io');
     assert.equal(postedToNovel[0].payload.type, 'RPHUB_API_SETTINGS');
     assert.equal(postedToNovel[0].payload.requestId, 'req-2');
     assert.equal(postedToNovel[0].payload.providers[0].apiKey, 'sk-initial');
@@ -406,7 +406,7 @@ test('app.js novel bridge responds with exact origin and syncs live provider upd
     context.settings.apiProviderKeys.deepseek = 'sk-rotated';
     watchCallback();
     assert.equal(postedToNovel.length, 2);
-    assert.equal(postedToNovel[1].targetOrigin, 'https://rp.blycr.xyz');
+    assert.equal(postedToNovel[1].targetOrigin, 'https://blycr.github.io');
     assert.equal(postedToNovel[1].payload.type, 'RPHUB_API_SETTINGS_UPDATED');
     assert.equal(postedToNovel[1].payload.providers[0].apiKey, 'sk-rotated');
 });
@@ -421,7 +421,7 @@ test('novel/index.html uses exact targetOrigin, enforces parent/origin check, an
     };
     const windowObj = {
         parent: parentWin,
-        location: { origin: 'https://rp.blycr.xyz' },
+        location: { origin: 'https://blycr.github.io' },
         RPHubBuiltinContent: { imageStyleArtists: [] },
         RPHubConfig: null,
         RPHubUtils: null,
@@ -503,7 +503,7 @@ test('novel/index.html uses exact targetOrigin, enforces parent/origin check, an
     assert.equal(ok, true);
     assert.equal(savedCount, 1);
     assert.equal(parentPosts.length, 1);
-    assert.equal(parentPosts[0].targetOrigin, 'https://rp.blycr.xyz');
+    assert.equal(parentPosts[0].targetOrigin, 'https://blycr.github.io');
     const mappedProviders = JSON.parse(JSON.stringify(apiProvidersRef.value.map(p => [p.id, p.apiKey, p.chatProtocol])));
     assert.ok(mappedProviders.some(([id]) => id === 'sta1n'));
     assert.deepEqual(
@@ -530,7 +530,7 @@ test('novel/index.html uses exact targetOrigin, enforces parent/origin check, an
 
     context.__novelExports.applyParentProviderUpdate({
         source: {},
-        origin: 'https://rp.blycr.xyz',
+        origin: 'https://blycr.github.io',
         data: {
             type: 'RPHUB_API_SETTINGS_UPDATED',
             settings: { apiProviderId: 'deepseek', apiProviderKeys: { deepseek: 'sk-hijack' } },
@@ -541,7 +541,7 @@ test('novel/index.html uses exact targetOrigin, enforces parent/origin check, an
 
     context.__novelExports.applyParentProviderUpdate({
         source: parentWin,
-        origin: 'https://rp.blycr.xyz',
+        origin: 'https://blycr.github.io',
         data: {
             type: 'RPHUB_API_SETTINGS_UPDATED',
             settings: { apiProviderId: 'deepseek', apiProviderKeys: { deepseek: 'sk-fresh' } },

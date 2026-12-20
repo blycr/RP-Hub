@@ -7,7 +7,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![DaisyUI](https://img.shields.io/badge/DaisyUI-5A0EF8?logo=daisyui&logoColor=white)](https://daisyui.com/)
 
-基于 [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub)（当前基线：上游 `2.0.6` / `9124647`）的纯前端定制站点，数据保存在浏览器本地 IndexedDB，在线地址：[https://rp.blycr.xyz/](https://rp.blycr.xyz/)。
+基于 [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub)（当前基线：上游 `2.0.6` / `9124647`）的纯前端定制站点，数据保存在浏览器本地 IndexedDB，在线地址：[https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/)。
 
 > 变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
@@ -29,7 +29,7 @@
 
 ### 线上使用
 
-直接打开 [https://rp.blycr.xyz/](https://rp.blycr.xyz/)：
+直接打开 [https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/)：
 
 1. 打开「设置」→「API 提供商」，配置供应商的 `API URL`、`API Key` 与协议（填基础地址或 `/v1`，勿附带 `/chat/completions`）。
 2. 为主聊天、UI 模板、总结记忆、向量记忆分别绑定供应商与模型（支持搜索或手动输入模型 ID）。
@@ -70,7 +70,6 @@ RP-Hub/
 ├── character/index.html              # 角色卡工坊
 ├── novel/index.html                  # 墨韵 · 造梦（小说工具）
 ├── favicon.svg                       # 站点图标
-├── CNAME                             # GitHub Pages 自定义域名（rp.blycr.xyz）
 ├── assets/
 │   ├── vendor/                       # 构建锁定并提交的前端依赖与编译后 tailwind.css
 │   ├── css/

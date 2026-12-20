@@ -7,7 +7,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![DaisyUI](https://img.shields.io/badge/DaisyUI-5A0EF8?logo=daisyui&logoColor=white)](https://daisyui.com/)
 
-A local-first AI roleplay chat and character card creation web app customized from [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub) (upstream baseline: `2.0.6` / `9124647`). Live site: [https://rp.blycr.xyz/](https://rp.blycr.xyz/).
+A local-first AI roleplay chat and character card creation web app customized from [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub) (upstream baseline: `2.0.6` / `9124647`). Live site: [https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/).
 
 > See [CHANGELOG.md](./CHANGELOG.md) for version history.
 
@@ -29,7 +29,7 @@ A local-first AI roleplay chat and character card creation web app customized fr
 
 ### Hosted Site
 
-Open [https://rp.blycr.xyz/](https://rp.blycr.xyz/), configure one or more API providers under **Settings** (base URL or `/v1`, without `/chat/completions`), bind models per role, and import or create a character card.
+Open [https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/), configure one or more API providers under **Settings** (base URL or `/v1`, without `/chat/completions`), bind models per role, and import or create a character card.
 
 > Direct browser requests require the target API endpoint to permit CORS for your origin.
 
@@ -64,7 +64,6 @@ RP-Hub/
 ├── character/index.html              # Character Card Workshop
 ├── novel/index.html                  # Novel workspace
 ├── favicon.svg
-├── CNAME
 ├── assets/
 │   ├── vendor/                       # Committed pinned vendor scripts and compiled tailwind.css
 │   ├── css/
