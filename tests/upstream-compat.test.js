@@ -170,7 +170,7 @@ test('upstream 2.0.2 performance and embedded-page additions remain wired', () =
     const app = read('assets/js/app.js');
     const index = read('index.html');
     const novel = read('novel/index.html');
-    assert.match(app, /const styleFilteredContentCache = new Map\(\)/);
+    assert.match(app, /const historyStyleCache = new WeakMap\(\)/);
     assert.match(app, /const currentCharacterAvatar = computed\(\(\) =>/);
     assert.match(app, /const SUMMARY_KEEP_FLOORS_MAX = 50/);
     assert.match(app, /await yieldToUi\(\)/);
@@ -273,10 +273,9 @@ test('upstream 2.0.6 sends images to the chat model instead of a vision model', 
     assert.match(app, /type: 'image_url', image_url: \{ url: image\.dataUrl, detail: 'high' \}/);
     assert.match(app, /content: buildChatMessageContent\(\{ role, _sourceIndexes \}, content\)/);
     assert.match(app, /pendingChatImages\.value\.map\(\(\{ dataUrl \}\) => \(\{ dataUrl \}\)\)/);
-    // Pending-image reads still gate sending, and the vision bullet is announced.
+    // Pending-image reads still gate sending, and the 2.0.7 announcement is loaded.
     assert.match(index, /pendingChatImageReadCount > 0/);
-    assert.match(content, /### RP-Hub 2\.0\.6/);
-    assert.match(content, /图片改由聊天主模型直接识别/);
+    assert.match(content, /### RP-Hub 2\.0\.7/);
 });
 
 test('2.0.6 model settings list keeps every model entry in one place', () => {
@@ -335,4 +334,185 @@ test('buildChatMessageContent only adds image parts for user messages with data'
         JSON.parse(JSON.stringify(factory.buildChatMessageContent({ role: 'user', _sourceIndexes: [0] }, ''))),
         [{ type: 'image_url', image_url: { url: 'data:image/png;base64,a', detail: 'high' } }],
     );
+});
+
+test('upstream 2.0.7 chunked IndexedDB storage, parseMessage, getChatStats and plaza migration work cleanly', async () => {
+    const builtinContentSrc = read('assets/js/built-in-content.js');
+    const coreUtilsSrc = read('assets/js/core-utils.js');
+    const dataServicesSrc = read('assets/js/data-services.js');
+    const appSrc = read('assets/js/app.js');
+    const indexHtml = read('index.html');
+    const novelHtml = read('novel/index.html');
+
+    // 1. Real behavioral test of parseMessage, getChatStats, and chunked list storage in data-services.js
+    const storeMap = new Map();
+    const keyTypeRank = (v) => (typeof v === 'number' ? 1 : typeof v === 'string' ? 2 : Array.isArray(v) ? 3 : 4);
+    const compareKeys = (a, b) => {
+        const ra = keyTypeRank(a);
+        const rb = keyTypeRank(b);
+        if (ra !== rb) return ra - rb;
+        if (ra === 1) return a - b;
+        if (ra === 2) return a < b ? -1 : a > b ? 1 : 0;
+        if (ra === 3) {
+            for (let i = 0; i < Math.min(a.length, b.length); i++) {
+                const cmp = compareKeys(a[i], b[i]);
+                if (cmp !== 0) return cmp;
+            }
+            return a.length - b.length;
+        }
+        return 0;
+    };
+    const keyInRange = (key, range) => {
+        if (!range) return true;
+        if (range.lower !== undefined) {
+            const cmp = compareKeys(key, range.lower);
+            if (cmp < 0 || (cmp === 0 && range.lowerOpen)) return false;
+        }
+        if (range.upper !== undefined) {
+            const cmp = compareKeys(key, range.upper);
+            if (cmp > 0 || (cmp === 0 && range.upperOpen)) return false;
+        }
+        return true;
+    };
+    const makeReq = (executor) => {
+        const req = {};
+        queueMicrotask(() => {
+            try {
+                req.result = executor();
+                req.onsuccess?.({ target: req });
+            } catch (err) {
+                req.error = err;
+                req.onerror?.({ target: req });
+            }
+        });
+        return req;
+    };
+    const fakeStore = {
+        get: (key) => makeReq(() => {
+            for (const [k, v] of storeMap.entries()) {
+                if (compareKeys(k, key) === 0) return structuredClone(v);
+            }
+            return undefined;
+        }),
+        getAll: (range) => makeReq(() => {
+            const entries = [...storeMap.entries()]
+                .filter(([k]) => keyInRange(k, range))
+                .sort((a, b) => compareKeys(a[0], b[0]));
+            return entries.map(([, v]) => structuredClone(v));
+        }),
+        getAllKeys: (range) => makeReq(() => (
+            [...storeMap.keys()]
+                .filter(k => keyInRange(k, range))
+                .sort(compareKeys)
+        )),
+        put: (val, key) => makeReq(() => {
+            for (const k of [...storeMap.keys()]) {
+                if (compareKeys(k, key) === 0) storeMap.delete(k);
+            }
+            storeMap.set(key, structuredClone(val));
+            return key;
+        }),
+        delete: (keyOrRange) => makeReq(() => {
+            const isRange = keyOrRange && typeof keyOrRange === 'object' && !Array.isArray(keyOrRange) && keyOrRange._isRange;
+            for (const k of [...storeMap.keys()]) {
+                if (isRange ? keyInRange(k, keyOrRange) : compareKeys(k, keyOrRange) === 0) {
+                    storeMap.delete(k);
+                }
+            }
+        }),
+    };
+    const fakeDb = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore: () => fakeStore,
+        transaction: () => {
+            const tx = {
+                objectStore: () => fakeStore,
+                abort: () => setTimeout(() => tx.onabort?.(), 0),
+            };
+            setTimeout(() => tx.oncomplete?.(), 0);
+            return tx;
+        },
+        close: () => {},
+    };
+    const sandbox = {
+        window: {},
+        document: { currentScript: null },
+        console,
+        Vue: { toRaw: (v) => v },
+        IDBKeyRange: {
+            bound: (lower, upper, lowerOpen = false, upperOpen = false) => ({ _isRange: true, lower, upper, lowerOpen, upperOpen }),
+        },
+        indexedDB: {
+            open: () => makeReq(() => fakeDb),
+            databases: async () => [{ name: 'RPHubDB', version: 1 }],
+        },
+        DOMException,
+        structuredClone,
+        queueMicrotask,
+        setTimeout,
+        clearTimeout,
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(builtinContentSrc, sandbox);
+    vm.runInContext(coreUtilsSrc, sandbox);
+    vm.runInContext(dataServicesSrc, sandbox);
+
+    const { parseMessage } = sandbox.window.RPHubUtils;
+    const { getChatStats } = sandbox.window.RPHubContextUtils;
+    const storage = sandbox.window.RPHubStorage;
+
+    const msgObj = { role: 'assistant', content: '<thinking>plan</thinking>Hello world' };
+    const parsed1 = parseMessage(msgObj);
+    const parsed2 = parseMessage(msgObj);
+    assert.equal(parsed1, parsed2, 'parseMessage must cache result per object+content');
+    assert.equal(parsed1.main, 'Hello world');
+    assert.equal(parsed1.rawCot, 'plan');
+
+    const stats = getChatStats([
+        { role: 'assistant', content: 'Opening' },
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hey' },
+        { role: 'user', content: 'Next' },
+    ]);
+    assert.equal(stats.floors, 4);
+    assert.equal(stats.turns, 1);
+    assert.equal(stats.messageCount, 4);
+
+    // Chunked chat list save (initial + incremental chunk), read back, and delete behavior
+    await storage.initDB();
+    const list1 = [
+        { id: 'm1', role: 'assistant', content: 'Opening' },
+        { id: 'm2', role: 'user', content: 'Hello' },
+    ];
+    await storage.prepareListSave('chat', 'char-1', list1)();
+    const loaded1 = await storage.getScopedStoredValue('chat', 'char-1', { track: true });
+    assert.equal(loaded1.length, 2);
+    assert.equal(loaded1[1].content, 'Hello');
+
+    const list2 = [...loaded1, { id: 'm3', role: 'assistant', content: 'Reply' }];
+    await storage.prepareListSave('chat', 'char-1', list2)();
+    const loaded2 = await storage.getScopedStoredValue('chat', 'char-1', { track: true });
+    assert.equal(loaded2.length, 3);
+    assert.equal(loaded2[2].content, 'Reply');
+
+    // Verify chunked header + page array keys were written in IndexedDB
+    const arrayKeys = [...storeMap.keys()].filter(Array.isArray);
+    assert.ok(arrayKeys.some(k => k[0] === 'rp_hub_chat_char-1' && k[1] === 0), 'header key [key, 0] must exist');
+    assert.ok(arrayKeys.some(k => k[0] === 'rp_hub_chat_char-1' && k[1] === 1), 'incremental page key [key, 1] must exist');
+
+    await storage.deleteScopedStoredValue('chat', 'char-1');
+    const loadedAfterDelete = await storage.getScopedStoredValue('chat', 'char-1');
+    assert.equal(loadedAfterDelete, undefined);
+
+    // 2. Plaza domain migration + preserved custom features
+    assert.match(appSrc, /const squareBaseUrl = 'https:\/\/rphforum\.sta1n\.cn\/'/);
+    assert.match(appSrc, /allowedSquareOrigins = new Set\(\[new URL\(squareBaseUrl\)\.origin, 'https:\/\/rphforum\.zeabur\.app'\]\)/);
+    assert.match(indexHtml, /<chat-message-row\b/);
+    assert.match(indexHtml, /v-model\.number="settings\.temperature"/, 'quick-panel temperature slider must stay available');
+    assert.doesNotMatch(indexHtml, /<meta\s+name="rphub-update-api"/i, 'update-check meta must stay disabled');
+    assert.equal(fs.existsSync(path.join(__dirname, '..', 'assets', 'js', 'presence.js')), false, 'deprecated presence.js must stay removed');
+    assert.equal(fs.existsSync(path.join(__dirname, '..', 'assets', 'js', 'cloud-backup.js')), false, 'plaintext cloud-backup.js must stay omitted');
+    assert.match(novelHtml, /const NOVEL_LIBRARY_STORAGE_KEY = 'rp_hub_novel_library'/);
+    assert.match(novelHtml, /version: 2/);
 });

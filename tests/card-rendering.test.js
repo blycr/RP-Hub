@@ -159,7 +159,7 @@ test('filterBlockedStyleText preserves Markdown block prefixes and balanced emph
     const filterSrc = extractSlice(
         appSrc,
         'const markdownBlockPrefixPattern = ',
-        '// 历史回复的文风过滤结果按原文缓存',
+        'const historyStyleCache = new WeakMap();',
     );
     const sandbox = {
         settings: { styleFilterEnabled: true },
@@ -199,12 +199,18 @@ test('filterBlockedStyleText preserves Markdown block prefixes and balanced emph
 });
 
 test('app lifecycle restores opening UI templates on mount, toggle, and view switch', () => {
-    const onMountedRestore = extractSlice(
+    const selectCharApply = extractSlice(
         appSrc,
-        '// Load Char Specifics\n                applyCharacterScopedResources(char);',
+        '// Load Character Specific Data\n            applyCharacterScopedResources(char);',
         'if (char.recentGenerationTimes)',
     );
-    assert.match(onMountedRestore, /ensureInitialUiTemplateBlocks\(\);/);
+    assert.match(selectCharApply, /ensureInitialUiTemplateBlocks\(\);/);
+
+    // 2.0.7 unified startup restore into selectCharacter(..., { silent: true })
+    assert.match(
+        appSrc,
+        /if \(await selectCharacter\(index, false, \{ silent: true \}\)\) await scrollChatToBottom\(\);/,
+    );
 
     const viewWatch = extractSlice(
         appSrc,
