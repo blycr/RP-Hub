@@ -2651,6 +2651,8 @@
             @update:person="tempUserSetup.person = $event" @save="saveUserSetup"></user-setup-modal>
         <action-confirm-modal :show="showConfirmModal" :message="confirmMessage"
             @confirm="handleConfirm" @cancel="handleCancel"></action-confirm-modal>
+        <duplicate-import-modal :state="duplicateImportModal"
+            @decide="resolveDuplicateImportDecision"></duplicate-import-modal>
 
                 <model-selector-modal :show="showModelSelector" :target="modelSelectionTarget"
             :search-query="modelSearchQuery" :active-tag="activeModelTag" :tags="modelTags"

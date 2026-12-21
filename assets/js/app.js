@@ -21,6 +21,7 @@ const {
     CharacterCard,
     CharacterDeck,
     ContextViewerModal,
+    DuplicateImportModal,
     EmbeddedViewContent,
     GenerationTimer,
     ExportSelectionModal,
@@ -206,6 +207,7 @@ const app = createApp({
         ChatMessageRow: (_, { slots }) => slots.default(),
         CustomSelect: window.RPHubCustomSelect,
         ContextViewerModal,
+        DuplicateImportModal,
         EmbeddedViewContent,
         GenerationTimer,
         ExportSelectionModal,
@@ -372,6 +374,13 @@ const app = createApp({
         };
 
         const showConfirmModal = ref(false);
+        const duplicateImportModal = reactive({
+            show: false,
+            existingName: '',
+            incomingName: '',
+            matchBy: 'name'
+        });
+        let duplicateImportResolver = null;
         const confirmMessage = ref('');
         const confirmCallback = ref(null);
         const showMemoryBackfillModal = ref(false);
@@ -1344,7 +1353,13 @@ const app = createApp({
                     const source = data?.data || data;
                     if (!source || typeof source.name !== 'string' || !source.name.trim()) throw new Error('角色卡缺少有效名称');
                     const avatar = await cardUtils.blobToDataUrl(new Blob([buffer], { type: 'image/png' }));
+                    const existingUuidsBeforeImport = new Set(characters.value.map(item => item.uuid));
                     const char = await importCharacterData(data, avatar, { activate: false, fromSquare: true });
+                    if (!char) {
+                        reply({ error: '已取消导入' });
+                        return;
+                    }
+                    const wasUpdatedInPlace = existingUuidsBeforeImport.has(char.uuid);
                     try {
                         const index = characters.value.findIndex(item => item.uuid === char.uuid);
                         if (!await selectCharacter(index, false, { silent: true })) throw new Error('切换未完成');
@@ -1352,7 +1367,7 @@ const app = createApp({
                         console.error('Square character switch failed:', error);
                         throw new Error('角色卡已导入，但自动切换未完成，请在角色库手动选择，无需重复导入');
                     }
-                    reply({ name: char.name });
+                    reply({ name: wasUpdatedInPlace ? `${char.name}（已更新）` : char.name });
                 } catch (error) {
                     console.error('Square import failed:', error);
                     reply({ error: error.message || '导入失败，请重试' });
@@ -1379,6 +1394,7 @@ const app = createApp({
                         throw new Error('角色卡缺少名称，请先完善角色卡');
                     }
                     const char = await importCharacterData(event.data.card, event.data.avatar, { askImageGeneration: false });
+                    if (!char) return;
                     if (currentCharacter.value?.uuid !== char.uuid || currentView.value !== 'chat') {
                         throw new Error('角色卡已导入，暂时未能进入对话，请从角色卡管理中打开');
                     }
@@ -8646,6 +8662,82 @@ const app = createApp({
             editingWorldInfo.data.keys = parseWorldInfoKeysText(worldInfoKeysText.value, editingWorldInfo.data.useRegex);
         };
 
+        const resolveDuplicateImportDecision = (decision) => {
+            const resolver = duplicateImportResolver;
+            duplicateImportResolver = null;
+            duplicateImportModal.show = false;
+            document.activeElement?.blur?.();
+            if (resolver) resolver(decision || 'cancel');
+        };
+
+        const promptDuplicateImportDecision = ({ existing, incoming, matchBy }) => {
+            if (duplicateImportResolver) {
+                const prev = duplicateImportResolver;
+                duplicateImportResolver = null;
+                prev('cancel');
+            }
+            duplicateImportModal.existingName = String(existing?.name || '未命名角色');
+            duplicateImportModal.incomingName = String(incoming?.name || '');
+            duplicateImportModal.matchBy = matchBy === 'plazaId' ? 'plazaId' : 'name';
+            duplicateImportModal.show = true;
+            return new Promise((resolve) => {
+                duplicateImportResolver = resolve;
+            });
+        };
+
+        const normalizeImportName = (raw) => String(raw || '')
+            .normalize('NFKC')
+            .toLowerCase()
+            .replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu, '')
+            .replace(/[（(【\[][^）)】\]]*(?:更新|版本|v\d|同人|重制|重置|修复|完整|终极)[^）)】\]]*[）)】\]]/gi, '')
+            .replace(/(?:^|[\s_\-·|])(?:v|ver\.?)\s*\d+(?:\.\d+)*/gi, '')
+            .replace(/\d{1,4}[./年-]\d{1,2}(?:[./月-]\d{1,2})?日?\s*更新/gi, '')
+            .replace(/[\s\p{P}\p{S}]+/gu, '')
+            .trim();
+
+        const findDuplicateImportCharacter = (incomingChar) => {
+            const incomingPlazaId = typeof incomingChar?.plazaId === 'string' ? incomingChar.plazaId.trim() : '';
+            if (incomingPlazaId) {
+                const byPlazaIdx = characters.value.findIndex(item => item && item.plazaId === incomingPlazaId);
+                if (byPlazaIdx >= 0) {
+                    return { index: byPlazaIdx, character: characters.value[byPlazaIdx], matchBy: 'plazaId' };
+                }
+            }
+            const incomingName = typeof incomingChar?.name === 'string' ? incomingChar.name.trim() : '';
+            if (incomingName) {
+                const byNameIdx = characters.value.findIndex(item => item && String(item.name || '').trim() === incomingName);
+                if (byNameIdx >= 0) {
+                    return { index: byNameIdx, character: characters.value[byNameIdx], matchBy: 'name' };
+                }
+            }
+            return null;
+        };
+
+        const applyCharacterInPlaceUpdate = (existingChar, incomingChar, { hasExplicitAvatar = false } = {}) => {
+            existingChar.name = incomingChar.name;
+            existingChar.description = incomingChar.description;
+            existingChar.first_mes = incomingChar.first_mes;
+            if (hasExplicitAvatar && incomingChar.avatar) {
+                existingChar.avatar = incomingChar.avatar;
+            }
+            existingChar.personality = incomingChar.personality;
+            existingChar.creator_notes = incomingChar.creator_notes;
+            existingChar.worldInfo = incomingChar.worldInfo;
+            existingChar.regexScripts = incomingChar.regexScripts;
+            existingChar.uiTemplates = incomingChar.uiTemplates;
+            if (incomingChar.plazaId) {
+                existingChar.plazaId = incomingChar.plazaId;
+                existingChar.plazaImportedAt = incomingChar.plazaImportedAt || Date.now();
+                if (incomingChar.plazaLastKnownUpdatedAt) {
+                    existingChar.plazaLastKnownUpdatedAt = incomingChar.plazaLastKnownUpdatedAt;
+                }
+                existingChar.isLocal = false;
+                delete existingChar.__rphubSyncPlazaDeleted__;
+            }
+            existingChar.updatedAt = Date.now();
+            return existingChar;
+        };
+
         const importCharacterData = async (rawData, avatarUrl, { askImageGeneration = true, activate = true, fromSquare = false } = {}) => {
             const imported = cardUtils.parseImportedCharacterCard(rawData);
             const char = {
@@ -8681,15 +8773,6 @@ const app = createApp({
             if (pending && pending.cardId) {
                 const importedName = typeof char.name === 'string' ? char.name.trim() : '';
                 const pendingName = typeof pending.name === 'string' ? pending.name.trim() : '';
-                const normalizeImportName = (raw) => String(raw || '')
-                    .normalize('NFKC')
-                    .toLowerCase()
-                    .replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu, '')
-                    .replace(/[（(【\[][^）)】\]]*(?:更新|版本|v\d|同人|重制|重置|修复|完整|终极)[^）)】\]]*[）)】\]]/gi, '')
-                    .replace(/(?:^|[\s_\-·|])(?:v|ver\.?)\s*\d+(?:\.\d+)*/gi, '')
-                    .replace(/\d{1,4}[./年-]\d{1,2}(?:[./月-]\d{1,2})?日?\s*更新/gi, '')
-                    .replace(/[\s\p{P}\p{S}]+/gu, '')
-                    .trim();
                 const normPending = normalizeImportName(pendingName);
                 const normImported = normalizeImportName(importedName);
                 const matchExact = Boolean(pendingName && importedName && pendingName === importedName);
@@ -8712,6 +8795,50 @@ const app = createApp({
                 }
             }
             // ============================================================
+
+            const duplicate = findDuplicateImportCharacter(char);
+            if (duplicate) {
+                const decision = await promptDuplicateImportDecision({
+                    existing: duplicate.character,
+                    incoming: char,
+                    matchBy: duplicate.matchBy
+                });
+                if (decision === 'cancel') {
+                    window.__rphub_pending_plaza_card__ = null;
+                    return null;
+                }
+                if (decision === 'update') {
+                    const targetIndex = characters.value.findIndex(item => item && item.uuid === duplicate.character.uuid);
+                    if (targetIndex >= 0) {
+                        const existingChar = characters.value[targetIndex];
+                        const previousSnapshot = cloneForStorage(existingChar);
+                        applyCharacterInPlaceUpdate(existingChar, char, { hasExplicitAvatar: Boolean(avatarUrl) });
+                        try {
+                            await saveCharactersNow();
+                        } catch (error) {
+                            characters.value[targetIndex] = previousSnapshot;
+                            throw error;
+                        }
+                        if (currentCharacterIndex.value === targetIndex) {
+                            applyCharacterScopedResources(existingChar);
+                            loadGlobalUiTemplateRuntimeForCharacter(existingChar);
+                            ensureInitialUiTemplateBlocks();
+                            enforceSpecialRules();
+                        }
+                        if (!activate) return existingChar;
+                        showAddCharacterMenu.value = false;
+                        if (currentView.value === 'characters' && useCharacterDeck.value) {
+                            characterSearchQuery.value = '';
+                            await nextTick();
+                            await characterDeck.value?.revealImportedCard(existingChar.uuid);
+                        }
+                        const refreshedIndex = characters.value.findIndex(item => item.uuid === existingChar.uuid);
+                        await selectCharacter(refreshedIndex, false);
+                        showToast(`已覆盖更新角色卡“${existingChar.name}”（保留聊天与记忆）`, 'success');
+                        return existingChar;
+                    }
+                }
+            }
 
             characters.value.push(char);
             try {
@@ -9508,7 +9635,7 @@ const app = createApp({
             storageStats, refreshStorageStats, cleanupUnusedStorage, formatStorageSize,
             showCharacterExportModal, openCharacterExportModal, confirmCharacterExport, // Character Export Modal
             updateModalRef, latestUpdateConfig,
-            showConfirmModal, confirmMessage, modelMode, isGeminiModel, isTruncationEnabled, isPresetEnabled, chatModelSlots, selectChatModelSlot, reasoningEffortSlider, reasoningEffortLabel, // Export for template
+            showConfirmModal, confirmMessage, duplicateImportModal, resolveDuplicateImportDecision, modelMode, isGeminiModel, isTruncationEnabled, isPresetEnabled, chatModelSlots, selectChatModelSlot, reasoningEffortSlider, reasoningEffortLabel, // Export for template
             isGenerating, isReceiving, isThinking, hasActiveToolInlineWork, isConversationBusy, activeToolContinuationMessageId, activeToolContinuationHasResponse, userInput, pendingCardInteraction, clearPendingCardInteraction, pendingChatImages, pendingChatImageReadCount, requestChatImageSelection, handleChatImageSelection, removePendingChatImage, modelSearchQuery, activeModelTag, modelTags, characterSearchQuery, filteredModels, filteredCharacters,
             user, settings,
             apiProviderOptions, selectedApiProvider, selectedProviderModes, chatProtocolOptions, embeddingProtocolOptions, isCustomApiProvider, customApiProviderOptions, showApiProviderSelector, selectApiProvider, addCustomApiProvider, updateSelectedCustomApiProvider, updateSelectedProviderMode, deleteCustomApiProvider, getProviderDisplayName, migrateLegacyMemoryProviders, characters, currentCharacter, currentCharacterAvatar, currentCharacterIndex, switchingCharacterIndex, chatHistory, displayedChatMessages, handleChatScroll, presets, presetRoleOptions, fontSizeRange, availableImageStyleOptions, imageModelOptions, imageSizeOptions, imageGenCountOptions, scopeOptions, uiTemplatePlacementOptions, worldInfoPositionOptions, getPresetRoleLabel, getPresetRoleDisplayLabel, getPresetRoleBadgeClass, getSortableItemKey, regexScripts, worldInfo,

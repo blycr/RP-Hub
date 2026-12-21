@@ -2056,6 +2056,61 @@
             </modal-shell>`
     };
 
+    const DuplicateImportModal = {
+        props: {
+            state: { type: Object, required: true }
+        },
+        emits: ['decide'],
+        template: `
+            <modal-shell :show="state.show" overlay-class="z-[170] p-4"
+                panel-class="bg-white rounded-2xl border border-gray-200 w-full max-w-md flex flex-col shadow-2xl transform transition-all scale-100 overflow-hidden">
+                <div class="p-6">
+                    <div class="flex items-start gap-3.5">
+                        <div class="flex-shrink-0 flex items-center justify-center h-11 w-11 rounded-full bg-amber-50 border border-amber-200 text-amber-600">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+                            </svg>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <h3 class="text-base font-bold text-gray-900 leading-snug">角色卡已存在</h3>
+                            <p class="mt-1 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1 inline-block">
+                                {{ state.matchBy === 'plazaId' ? '检测到相同广场 ID 的已有角色卡' : '检测到同名的已有角色卡' }}
+                            </p>
+                        </div>
+                    </div>
+                    <div class="mt-4 rounded-xl bg-gray-50 border border-gray-200 px-3.5 py-3 text-xs text-gray-600 space-y-1.5">
+                        <div class="flex items-baseline justify-between gap-2">
+                            <span class="text-gray-400 flex-shrink-0">已有角色</span>
+                            <span class="font-semibold text-gray-900 truncate">{{ state.existingName }}</span>
+                        </div>
+                        <div v-if="state.incomingName && state.incomingName !== state.existingName" class="flex items-baseline justify-between gap-2">
+                            <span class="text-gray-400 flex-shrink-0">本次导入</span>
+                            <span class="font-semibold text-primary-600 truncate">{{ state.incomingName }}</span>
+                        </div>
+                    </div>
+                    <p class="mt-3.5 text-xs text-gray-500 leading-relaxed">
+                        选择「覆盖更新原卡」将保留原角色的聊天记录、剧情分支与记忆，并同步更新设定、头像、世界书、正则与 UI 模板；选择「另存为新副本」会创建独立角色。
+                    </p>
+                </div>
+                <div class="bg-gray-50 px-5 py-3.5 border-t border-gray-100 flex flex-col gap-2">
+                    <button @click="$emit('decide', 'update')" type="button"
+                        class="w-full inline-flex justify-center items-center rounded-xl border border-transparent shadow-sm px-4 py-2.5 bg-primary-600 text-sm font-semibold text-white hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors">
+                        覆盖更新原卡（保留聊天与记忆）
+                    </button>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button @click="$emit('decide', 'copy')" type="button"
+                            class="w-full inline-flex justify-center items-center rounded-xl border border-gray-300 shadow-sm px-3 py-2 bg-white text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors">
+                            另存为新副本
+                        </button>
+                        <button @click="$emit('decide', 'cancel')" type="button"
+                            class="w-full inline-flex justify-center items-center rounded-xl border border-gray-200 px-3 py-2 bg-white text-sm font-medium text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-300 transition-colors">
+                            取消导入
+                        </button>
+                    </div>
+                </div>
+            </modal-shell>`
+    };
+
     const RetryConfirmModal = {
         props: { state: { type: Object, required: true } },
         template: `
@@ -3138,6 +3193,7 @@
         CharacterCard,
         CharacterDeck,
         ContextViewerModal,
+        DuplicateImportModal,
         EmbeddedViewContent,
         GenerationTimer,
         ExportSelectionModal,
