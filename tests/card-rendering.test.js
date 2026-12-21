@@ -296,6 +296,82 @@ test('createMessageRenderer preserves iframe srcdoc (SAFE_FOR_XML:false), isolat
     assert.match(indexHtml, /renderMarkdown\(stripUiTemplateUpdateBlock\(parseMessage\(msg\)\.main\), msg\.role, false, true, getMessageDisplayDepth\(index\)\)/);
 });
 
+test('evaluateInputAutoHideScroll hides on downward scroll, reveals on upward scroll or bottom reach, and respects locks', () => {
+    const coreUtilsSrc = fs.readFileSync(path.join(rootDir, 'assets/js/core-utils.js'), 'utf8');
+    const stylesCss = fs.readFileSync(path.join(rootDir, 'assets/css/styles.css'), 'utf8');
+    const windowObj = { RPHubBuiltinContent: { imageStyleArtists: {} } };
+    const sandbox = {
+        window: windowObj,
+        Vue: { computed: () => ({}), reactive: (v) => v, ref: (v) => ({ value: v }), watch: () => {} },
+        console,
+        Map,
+        Set,
+        RegExp,
+        String,
+        Number,
+        Boolean,
+        Array,
+        Object,
+        Math,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(coreUtilsSrc, sandbox);
+    vm.runInContext(runtimeServicesSrc, sandbox);
+
+    const { evaluateInputAutoHideScroll } = windowObj.RPHubComposables;
+    const baseMetrics = { scrollHeight: 2400, clientHeight: 800, enabled: true, locked: false }; // maxScroll = 1600
+
+    // Short container (< 160px scrollable) never hides
+    let state = evaluateInputAutoHideScroll(
+        { hidden: false, lastScrollTop: 0, downAccum: 0, upAccum: 0 },
+        { scrollTop: 90, scrollHeight: 920, clientHeight: 800, enabled: true, locked: false },
+    );
+    assert.equal(state.hidden, false);
+
+    // Initialize anchor at top
+    state = evaluateInputAutoHideScroll({ hidden: false, lastScrollTop: null, downAccum: 0, upAccum: 0 }, { ...baseMetrics, scrollTop: 0 });
+    assert.equal(state.hidden, false);
+
+    // Small downward jitter (< 48px) must not hide
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 30 });
+    assert.equal(state.hidden, false);
+
+    // Accumulated downward scroll (>= 48px) hides input
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 70 });
+    assert.equal(state.hidden, true);
+
+    // Small upward jitter (< 28px) must not reveal
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 55 });
+    assert.equal(state.hidden, true);
+
+    // Accumulated upward scroll (>= 28px) reveals input
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 35 });
+    assert.equal(state.hidden, false);
+
+    // Scroll down again to hide, then reach near bottom (<= 72px remaining) -> auto-reveals
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 120 });
+    assert.equal(state.hidden, true);
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 1540 });
+    assert.equal(state.hidden, false);
+
+    // iOS / trackpad overscroll beyond maxScroll stays clamped and revealed
+    state = evaluateInputAutoHideScroll(state, { ...baseMetrics, scrollTop: 1680 });
+    assert.equal(state.hidden, false);
+    assert.equal(state.lastScrollTop, 1600);
+
+    // Locked (busy/focus/draft/popover) or disabled forces visible
+    state = evaluateInputAutoHideScroll({ hidden: true, lastScrollTop: 400, downAccum: 0, upAccum: 0 }, { ...baseMetrics, scrollTop: 500, locked: true });
+    assert.equal(state.hidden, false);
+    state = evaluateInputAutoHideScroll({ hidden: true, lastScrollTop: 400, downAccum: 0, upAccum: 0 }, { ...baseMetrics, scrollTop: 500, enabled: false });
+    assert.equal(state.hidden, false);
+
+    // Template, toggle, and non-blocking GPU CSS wiring
+    assert.match(indexHtml, /:class="\{ 'is-scroll-hidden': isChatInputScrollHidden \}"/);
+    assert.match(indexHtml, /v-model="settings\.autoHideInputOnScroll"/);
+    assert.match(stylesCss, /\.input-island\.is-scroll-hidden[\s\S]*?pointer-events:\s*none/);
+    assert.match(stylesCss, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
 test('filterBlockedStyleText preserves Markdown block prefixes and balanced emphasis markers', () => {
     const patternsSrc = extractSlice(
         appSrc,

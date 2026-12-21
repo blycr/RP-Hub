@@ -673,7 +673,10 @@
                 <!-- Input Area (Floating Island) -->
                 <div
                     class="input-area-mobile absolute bottom-0 left-0 right-0 w-full p-2 md:p-3 z-30 pointer-events-none flex justify-center flex-shrink-0">
-                    <div class="input-island relative w-full max-w-lg md:max-w-[32rem] pointer-events-auto flex flex-col">
+                    <div class="input-island relative w-full max-w-lg md:max-w-[32rem] pointer-events-auto flex flex-col"
+                        :class="{ 'is-scroll-hidden': isChatInputScrollHidden }"
+                        :aria-hidden="isChatInputScrollHidden ? 'true' : undefined"
+                        :inert="isChatInputScrollHidden">
                         <transition enter-active-class="transition duration-300 ease-spring"
                             enter-from-class="opacity-0 translate-y-2 scale-95"
                             enter-to-class="opacity-100 translate-y-0 scale-100"
@@ -935,6 +938,13 @@
                                             <span>沉浸模式</span>
                                             <span class="relative inline-flex flex-none items-center">
                                                 <input v-model="settings.immersiveMode" type="checkbox" class="settings-toggle-input sr-only">
+                                                <span class="settings-toggle settings-toggle--compact settings-toggle--solid"></span>
+                                            </span>
+                                        </label>
+                                        <label class="flex cursor-pointer items-center justify-between gap-1.5 rounded-xl bg-gray-50 px-2.5 py-2.5 text-xs font-semibold text-gray-600 whitespace-nowrap transition-colors hover:bg-gray-100">
+                                            <span>下滑隐藏输入框</span>
+                                            <span class="relative inline-flex flex-none items-center">
+                                                <input v-model="settings.autoHideInputOnScroll" type="checkbox" class="settings-toggle-input sr-only">
                                                 <span class="settings-toggle settings-toggle--compact settings-toggle--solid"></span>
                                             </span>
                                         </label>

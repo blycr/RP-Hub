@@ -822,5 +822,62 @@
         return { cleanupUnusedStorage, formatStorageSize, refreshStorageStats, storageStats };
     };
 
-    window.RPHubComposables = Object.freeze({ useStorageManagement, useTokenUsage });
+    const INPUT_AUTO_HIDE_DEFAULTS = Object.freeze({
+        minScrollableDistance: 160,
+        bottomRevealThreshold: 72,
+        hideDownDelta: 48,
+        showUpDelta: 28,
+        topSafeZone: 24
+    });
+
+    const evaluateInputAutoHideScroll = (state = {}, metrics = {}, config = INPUT_AUTO_HIDE_DEFAULTS) => {
+        const scrollTop = Number(metrics.scrollTop) || 0;
+        const scrollHeight = Number(metrics.scrollHeight) || 0;
+        const clientHeight = Number(metrics.clientHeight) || 0;
+        const maxScroll = Math.max(0, scrollHeight - clientHeight);
+        const clampedTop = Math.max(0, Math.min(scrollTop, maxScroll));
+
+        if (!metrics.enabled || metrics.locked || maxScroll < config.minScrollableDistance) {
+            return { hidden: false, lastScrollTop: clampedTop, downAccum: 0, upAccum: 0 };
+        }
+
+        const distanceFromBottom = maxScroll - clampedTop;
+        if (distanceFromBottom <= config.bottomRevealThreshold) {
+            return { hidden: false, lastScrollTop: clampedTop, downAccum: 0, upAccum: 0 };
+        }
+
+        let hidden = Boolean(state.hidden);
+        let downAccum = Number(state.downAccum) || 0;
+        let upAccum = Number(state.upAccum) || 0;
+
+        if (state.lastScrollTop === null || state.lastScrollTop === undefined || !Number.isFinite(Number(state.lastScrollTop))) {
+            return { hidden, lastScrollTop: clampedTop, downAccum: 0, upAccum: 0 };
+        }
+
+        const delta = clampedTop - Number(state.lastScrollTop);
+        if (delta > 0) {
+            upAccum = 0;
+            downAccum += delta;
+            if (clampedTop > config.topSafeZone && downAccum >= config.hideDownDelta) {
+                hidden = true;
+                downAccum = 0;
+            }
+        } else if (delta < 0) {
+            downAccum = 0;
+            upAccum += -delta;
+            if (upAccum >= config.showUpDelta) {
+                hidden = false;
+                upAccum = 0;
+            }
+        }
+
+        return { hidden, lastScrollTop: clampedTop, downAccum, upAccum };
+    };
+
+    window.RPHubComposables = Object.freeze({
+        evaluateInputAutoHideScroll,
+        INPUT_AUTO_HIDE_DEFAULTS,
+        useStorageManagement,
+        useTokenUsage
+    });
 })();

@@ -1,5 +1,5 @@
 const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } = Vue;
-const { useStorageManagement, useTokenUsage } = window.RPHubComposables;
+const { evaluateInputAutoHideScroll, useStorageManagement, useTokenUsage } = window.RPHubComposables;
 const { createMessageRenderer } = window.RPHubMessageRenderer;
 const { AppNavigation } = window.RPHubLayoutComponents;
 const { requestChatCompletion, requestJson } = window.RPHubApiClient;
@@ -410,6 +410,9 @@ const app = createApp({
         let toastIdSeed = 0;
         const chatContainer = ref(null);
         const isChatFullscreen = ref(false);
+        const isChatInputFocused = ref(false);
+        const isChatInputScrollHidden = ref(false);
+        let chatInputScrollState = { hidden: false, lastScrollTop: null, downAccum: 0, upAccum: 0 };
         const isMobileKeyboardOpen = ref(false);
         const inputBox = ref(null);
         const messageElements = ref([]);
@@ -577,6 +580,9 @@ const app = createApp({
         };
 
         const handleChatInputFocus = () => {
+            isChatInputFocused.value = true;
+            isChatInputScrollHidden.value = false;
+            chatInputScrollState = { ...chatInputScrollState, hidden: false, downAccum: 0, upAccum: 0 };
             if (!isMobileViewport()) return;
             clearTimeout(mobileKeyboardBlurTimer);
             isMobileKeyboardOpen.value = true;
@@ -584,6 +590,7 @@ const app = createApp({
         };
 
         const handleChatInputBlur = () => {
+            isChatInputFocused.value = false;
             clearTimeout(mobileKeyboardBlurTimer);
             mobileKeyboardBlurTimer = setTimeout(() => {
                 isMobileKeyboardOpen.value = false;
@@ -687,6 +694,7 @@ const app = createApp({
 
             useCharacterBackground: true,
             immersiveMode: false,
+            autoHideInputOnScroll: true,
             showLatestUsageBar: false,
             preventTruncation: false,
             styleFilterEnabled: true,
@@ -3804,10 +3812,26 @@ const app = createApp({
             characterDisplayLimit.value += 8;
         };
 
+        const syncChatInputScrollAnchor = ({ reveal = false } = {}) => {
+            const container = chatContainer.value;
+            const clampedTop = container
+                ? Math.max(0, Math.min(container.scrollTop, Math.max(0, container.scrollHeight - container.clientHeight)))
+                : null;
+            const nextHidden = reveal ? false : isChatInputScrollHidden.value;
+            chatInputScrollState = {
+                hidden: nextHidden,
+                lastScrollTop: clampedTop,
+                downAccum: 0,
+                upAccum: 0
+            };
+            if (reveal) isChatInputScrollHidden.value = false;
+        };
+
         const resetChatRenderWindow = () => {
             historyRowObserver?.disconnect();
             chatRenderLimit.value = CHAT_RENDER_INITIAL_LIMIT;
             isChatTopUnlockArmed = true;
+            syncChatInputScrollAnchor({ reveal: true });
         };
 
         const hiddenChatMessageCount = computed(() => Math.max(0, chatHistory.value.length - chatRenderLimit.value));
@@ -3889,12 +3913,50 @@ const app = createApp({
             chatRenderLimit.value = nextRenderLimit;
 
             await restoreChatScrollAnchor(anchor, scrollSnapshot);
+            syncChatInputScrollAnchor();
             isLoadingEarlierChatMessages = false;
         };
 
+        const isChatInputScrollLockActive = computed(() => (
+            settings.autoHideInputOnScroll === false
+            || currentView.value !== 'chat'
+            || isChatInputFocused.value
+            || isMobileKeyboardOpen.value
+            || isConversationBusy.value
+            || Boolean(String(userInput.value || '').trim())
+            || pendingChatImages.value.length > 0
+            || pendingChatImageReadCount.value > 0
+            || Boolean(pendingCardInteraction.value)
+            || showChatModelSelector.value
+            || showContextBudgetPanel.value
+        ));
+
+        watch(isChatInputScrollLockActive, (locked) => {
+            if (locked) {
+                syncChatInputScrollAnchor({ reveal: true });
+            } else {
+                syncChatInputScrollAnchor();
+            }
+        });
+
         const handleChatScroll = () => {
             const container = chatContainer.value;
-            if (!container || hiddenChatMessageCount.value <= 0) return;
+            if (!container) return;
+
+            if (!isLoadingEarlierChatMessages) {
+                chatInputScrollState = evaluateInputAutoHideScroll(chatInputScrollState, {
+                    scrollTop: container.scrollTop,
+                    scrollHeight: container.scrollHeight,
+                    clientHeight: container.clientHeight,
+                    enabled: settings.autoHideInputOnScroll !== false,
+                    locked: isChatInputScrollLockActive.value
+                });
+                if (isChatInputScrollHidden.value !== chatInputScrollState.hidden) {
+                    isChatInputScrollHidden.value = chatInputScrollState.hidden;
+                }
+            }
+
+            if (hiddenChatMessageCount.value <= 0) return;
             if (container.scrollTop > 160) {
                 isChatTopUnlockArmed = true;
                 return;
@@ -4842,6 +4904,7 @@ const app = createApp({
             const container = chatContainer.value;
             if (!container) return;
             container.scrollTop = chatHistory.value.length > 1 ? container.scrollHeight : 0;
+            syncChatInputScrollAnchor({ reveal: true });
         };
 
         const clearChat = () => {
@@ -9703,7 +9766,7 @@ const app = createApp({
             getToolCallModeText, hasThinkingOrTools, isMessageThinkingOrRunning, isThinkingSummaryOpen, toggleThinkingSummary, markThinkingSummaryDetailOpened, getTimelineSteps,
             isStyleFilterDetailsOpen, toggleStyleFilterDetails, getStyleFilterHitSegments,
             chatRoundStats, conversationBodyLength, summaryCompressedBodyLength, summaryCompressionRate,
-            editingCharacter, editingPreset, editingUiTemplate, toasts, chatContainer, isChatFullscreen, isMobileKeyboardOpen, inputBox, messageElements,
+            editingCharacter, editingPreset, editingUiTemplate, toasts, chatContainer, isChatFullscreen, isMobileKeyboardOpen, isChatInputScrollHidden, inputBox, messageElements,
             isGeneratorLoading, generatorUrl, onGeneratorLoad, // Generator exports
             isSquareLoading, squareUrl, onSquareLoad, // Square exports
             isNovelLoading, novelUrl, onNovelLoad, // Novel exports

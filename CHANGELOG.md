@@ -6,6 +6,19 @@
 
 ---
 
+## [2.0.7-custom.5] - 2026-12-21
+
+### 概述（Overview）
+为聊天底部悬浮输入框（`.input-island`）新增下滑自动隐藏、上滑或触底自动复显的阅读增强交互，并在快捷面板提供开关，兼顾大视野阅读与随时回复的手感。
+
+### 新增（Added）
+- 新增 `evaluateInputAutoHideScroll()` 滚动状态机（[runtime-services.js](assets/js/runtime-services.js)）与快捷面板「下滑隐藏输入框」开关（`settings.autoHideInputOnScroll`，默认开启）：
+  - 向下累计滚动 `≥ 48px` 时，`.input-island` 以纯 GPU `transform` + `opacity` 柔和沉底淡出并完全放行下方点击（`pointer-events: none` + `inert`），隐藏态不留额外遮挡控件。
+  - 向上累计滚动 `≥ 28px` 或滚动接近底部（距底 `≤ 72px`）时自动优雅浮回，支持 `prefers-reduced-motion`。
+  - 思考/生成中（保留中止按钮）、输入框聚焦/移动端软键盘弹出、存在草稿/待发图片/卡片交互指令、快捷面板或上下文预算弹窗打开、以及短对话/上滑加载历史锚点补偿时自动锁定不误隐藏。
+
+---
+
 ## [2.0.7-custom.4] - 2026-12-21
 
 ### 概述（Overview）
