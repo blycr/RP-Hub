@@ -23,7 +23,7 @@ A local-first AI roleplay chat and character card creation web app customized fr
 ### Customizations Over Upstream
 - **Unlimited Providers & Multi-Protocol Routing**: Bind chat, UI template, summary, and embedding models independently by `(providerId, modelId)`. Supports `Chat Completions`, `Responses`, `OpenAI Embeddings`, and per-branch OpenCode Go sessions (`x-opencode-session`).
 - **Self-Hosted Static Delivery**: Vue, marked, DOMPurify, SortableJS, localForage, and compiled Tailwind CSS are pinned and committed under `assets/vendor/` with a startup watchdog (`assets/js/boot.js`) to eliminate mobile CDN white screens.
-- **Privacy Defaults**: Upstream plaintext cloud backup is intentionally omitted; remote update-check/presence polling is disabled by default.
+- **Privacy Defaults**: Upstream plaintext cloud backup is intentionally omitted; remote update-check polling is disabled by default (`presence.js` was removed in upstream 2.0.7).
 
 ## Quick Start
 

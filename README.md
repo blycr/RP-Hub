@@ -23,7 +23,7 @@
 ### 相对上游的定制扩展
 - **无限自定义供应商与协议路由**：按「供应商 ID + 模型 ID」独立绑定主聊天、UI 模板、记忆总结与向量模型，支持 `Chat Completions`、`Responses` 和 `OpenAI Embeddings`；支持 OpenCode Go 会话隔离（`x-opencode-session`）。
 - **全本地静态交付**：Vue、marked、DOMPurify、SortableJS、localForage 与预编译 Tailwind CSS 均锁定并提交至 `assets/vendor/`，消除移动端公共 CDN 波动白屏；配备 `assets/js/boot.js` 启动看门狗与本地缓存恢复入口。
-- **隐私与精简**：未接入上游明文云备份，禁用远程在线人数/更新检查心跳（保留上游惰性文件以降低同步冲突）。
+- **隐私与精简**：未接入上游明文云备份，禁用远程更新检查心跳（保留上游惰性文件 `update-check.js` 以降低同步冲突；`presence.js` 已随上游 2.0.7 移除）。
 
 ## 快速开始
 
