@@ -649,8 +649,8 @@ window.RPHubUtils = {
         if (normalized.markdownOnly === undefined) normalized.markdownOnly = script.markdownOnly || false;
         if (normalized.promptOnly === undefined) normalized.promptOnly = script.promptOnly || false;
         if (normalized.runOnEdit === undefined) normalized.runOnEdit = script.runOnEdit || false;
-        if (normalized.minDepth === undefined) normalized.minDepth = script.minDepth || null;
-        if (normalized.maxDepth === undefined) normalized.maxDepth = script.maxDepth || null;
+        if (normalized.minDepth === undefined) normalized.minDepth = script.minDepth ?? null;
+        if (normalized.maxDepth === undefined) normalized.maxDepth = script.maxDepth ?? null;
         return normalizeRegexScript(normalized, options);
     };
 

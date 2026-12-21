@@ -6,6 +6,21 @@
 
 ---
 
+## [2.0.7-custom.4] - 2026-12-21
+
+### 概述（Overview）
+系统性修复高交互角色卡（内嵌 `<iframe srcdoc>` 控制器、无 `<html>` 头直出 `<style>+<script>`、带深度范围 `minDepth`/`maxDepth` 显示正则及正则内 `{{user}}` 宏）在本地静态化与长对话渲染中的 6 项兼容性缺陷，并通过真实 `DOMPurify` 与多轮对话回归验证。
+
+### 修复（Fixed）
+- **修复 `DOMPurify 3.4.17` 默认 `SAFE_FOR_XML` 剥离角色卡 `iframe[srcdoc]`**：在 `assets/js/runtime-services.js` 的 `cleanConfig` 中显式设置 `SAFE_FOR_XML: false`，避免包含 `</style>`、`</script>`、`-->` 等闭合标记的 `<iframe srcdoc>` 控制器被静默清空，同时放行 `onchange`、`oninput`、`onsubmit` 表单事件属性。
+- **修复显示正则忽略 `minDepth`/`maxDepth` 深度范围**：在 `index.html`、`assets/js/app.js` 与 `assets/js/runtime-services.js` 中补齐显示侧消息深度计算（`getMessageDisplayDepth`）与按需深度签名（`getDisplayRegexDepthKey`，普通无深度正则卡片 0 额外重渲染；历史楼层跨过阈值后自动切换轻量折叠视图并稳定缓存），同时修复 `normalizeImportedRegexScript` 对 `0` 值深度的空值判断。
+- **修复无 `<html>` 头直出 `<style>+<div>+<script>` 的脚本失效与样式泄漏**：当开场白或正则直接以 `<style>`/`<div>`/`<script>` 开头并包含顶层 `<script>`（非 `iframe[srcdoc]` 控制器）时，统一交由隔离 `iframe` 执行，既保证脚本正常响应，又杜绝卡片全局 CSS（如 `body{...}`）污染宿主页面；同步移除 `renderLeadingHtmlDocument` 中 `replaceScriptedPanels` 对 `convertedMarkdown` 的多余门控。
+- **修复单引号/多行 `iframe[srcdoc='<!DOCTYPE html>...']` 被误拆壳**：顶层 HTML 文档匹配与标签清理跳过 `srcdoc="..."`/`srcdoc='...'` 属性内部内容，避免把文本后附带的 `srcdoc` 控制器拦腰截断并二次套壳。
+- **修复正则替换结果中的 `{{user}}` 未替换及单引号 `srcdoc` 遗漏**：显示正则与 Prompt 正则执行后补齐 `{{user}}` 宏替换，`replaceUserNamePlaceholderInHtml` 同步支持双引号与单引号 `srcdoc` 的双层实体转义。
+- **修复大写 `.PNG` 后缀本地卡片导入判定**：`importCharacter` 对 `.png` 后缀改为大小写不敏感匹配。
+
+---
+
 ## [2.0.7-custom.3] - 2026-12-21
 
 ### 破坏性变更（Breaking Changes）

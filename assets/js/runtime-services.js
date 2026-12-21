@@ -5,7 +5,9 @@
     const { createTextCache } = window.RPHubUtils;
 
     const createMessageRenderer = ({
-        processRegex, replaceUserPlaceholder, createExecutableHtmlIframe, marked, DOMPurify,
+        processRegex, replaceUserPlaceholder, replaceUserPlaceholderInHtml = replaceUserPlaceholder,
+        createExecutableHtmlIframe, marked, DOMPurify,
+        getDisplayRegexDepthKey = (depth) => String(depth ?? 0),
         getMemoryCitationLabel = () => '', getMemoryCitationVersion = () => ''
     }) => {
         const renderedCache = createTextCache();
@@ -18,24 +20,55 @@
             lastDisplay = null;
         };
 
-        const applyDisplayRegex = (text, role, skipRegex) => {
+        const stripQuotedSrcdocValues = (html) => String(html || '')
+            .replace(/\bsrcdoc\s*=\s*"[^"]*"/gi, 'srcdoc=""')
+            .replace(/\bsrcdoc\s*=\s*'[^']*'/gi, "srcdoc=''");
+
+        // 跳过 <iframe srcdoc="..."> / srcdoc='...' 属性内部的 <!doctype>/<html 片段，
+        // 避免把单引号或多行 srcdoc 控制器误判成顶层 HTML 文档并拦腰截断。
+        const findTopLevelHtmlDocumentMatch = (text) => {
+            const source = String(text || '');
+            const attrRanges = [];
+            const srcdocAttrRe = /\bsrcdoc\s*=\s*(?:"[^"]*"|'[^']*')/gi;
+            let attrMatch;
+            while ((attrMatch = srcdocAttrRe.exec(source)) !== null) {
+                attrRanges.push([attrMatch.index, attrMatch.index + attrMatch[0].length]);
+            }
+            const docTagRe = /(<!doctype html|<html\b[^>]*>)/gi;
+            let match;
+            while ((match = docTagRe.exec(source)) !== null) {
+                const insideSrcdoc = attrRanges.some(([start, end]) => match.index >= start && match.index < end);
+                if (!insideSrcdoc) return match;
+            }
+            return null;
+        };
+
+        const hasDirectScriptTagOutsideSrcdoc = (html) => /<script\b/i.test(stripQuotedSrcdocValues(html));
+
+        const applyDisplayRegex = (text, role, skipRegex, depth = 0) => {
+            const depthKey = skipRegex ? '' : getDisplayRegexDepthKey(depth, role);
             // 同一条回复的宽度检测和正文渲染共用正则处理结果。
-            if (lastDisplay?.text === text && lastDisplay.role === role && lastDisplay.skipRegex === skipRegex) {
+            if (lastDisplay?.text === text && lastDisplay.role === role
+                && lastDisplay.skipRegex === skipRegex && lastDisplay.depthKey === depthKey) {
                 return lastDisplay.result;
             }
             const replaced = replaceUserPlaceholder(text);
-            const result = skipRegex ? replaced : processRegex(replaced, { isDisplay: true, role });
-            lastDisplay = { text, role, skipRegex, result };
+            let result = skipRegex ? replaced : processRegex(replaced, { isDisplay: true, role, depth });
+            if (!skipRegex && /\{\{\s*user\s*\}\}/i.test(result)) {
+                result = replaceUserPlaceholderInHtml(result);
+            }
+            lastDisplay = { text, role, skipRegex, depthKey, result };
             return result;
         };
 
-        const contentUsesHtmlFrame = (text, role = 'assistant', skipRegex = false) => {
+        const contentUsesHtmlFrame = (text, role = 'assistant', skipRegex = false, depth = 0) => {
             if (!text) return false;
-            const cacheKey = `${role}_${skipRegex}_${text}`;
+            const depthKey = skipRegex ? '' : getDisplayRegexDepthKey(depth, role);
+            const cacheKey = `${role}_${skipRegex}_${depthKey}_${text}`;
             const cached = frameDetectionCache.get(cacheKey);
             if (cached !== undefined) return cached;
 
-            const trimmed = applyDisplayRegex(text, role, skipRegex).trim();
+            const trimmed = applyDisplayRegex(text, role, skipRegex, depth).trim();
             let usesFrame = false;
             const codeFencePattern = /```([^\n`]*)\n?([\s\S]*?)```/g;
             let codeMatch;
@@ -49,16 +82,23 @@
                 }
             }
             if (!usesFrame && !trimmed.includes('```')) {
-                usesFrame = /(<!doctype html>|<html\b[^>]*>|^\s*<(style|script)\b)/i.test(trimmed);
+                usesFrame = Boolean(findTopLevelHtmlDocumentMatch(trimmed))
+                    || /^\s*<(style|script)\b/i.test(trimmed)
+                    || (/^\s*<(div|table|section|article|aside|header|footer|style|script)\b/i.test(trimmed)
+                        && hasDirectScriptTagOutsideSrcdoc(trimmed));
             }
             return frameDetectionCache.remember(cacheKey, usesFrame);
         };
 
+        // DOMPurify 3.4+ 默认启用 SAFE_FOR_XML，会在白名单前无条件删除包含 </style>、</script>、--> 的属性
+        //（包括角色卡高频使用的 <iframe srcdoc="..."> 控制器）并删掉含标签文本的 <textarea> 数据岛；
+        // RP-Hub 为 HTML5 页面且显式允许角色卡通过 iframe[srcdoc] 渲染交互面板，因此关闭 SAFE_FOR_XML。
         const cleanConfig = {
             ADD_TAGS: ['details', 'summary', 'iframe', 'svg', 'path', 'g', 'circle', 'rect', 'defs', 'linearGradient', 'stop', 'style', 'div', 'span', 'script', 'button', 'input'],
-            ADD_ATTR: ['style', 'open', 'srcdoc', 'sandbox', 'frameborder', 'allow', 'allowfullscreen', 'class', 'id', 'viewBox', 'fill', 'stroke', 'stroke-width', 'd', 'stroke-linecap', 'stroke-linejoin', 'x1', 'y1', 'x2', 'y2', 'offset', 'stop-color', 'stop-opacity', 'width', 'height', 'onclick', 'type', 'value', 'checked', 'data-slash'],
+            ADD_ATTR: ['style', 'open', 'srcdoc', 'sandbox', 'frameborder', 'allow', 'allowfullscreen', 'class', 'id', 'viewBox', 'fill', 'stroke', 'stroke-width', 'd', 'stroke-linecap', 'stroke-linejoin', 'x1', 'y1', 'x2', 'y2', 'offset', 'stop-color', 'stop-opacity', 'width', 'height', 'onclick', 'onchange', 'oninput', 'onsubmit', 'type', 'value', 'checked', 'data-slash'],
             FORBID_ATTR: ['onmouseover', 'onload'],
-            FORCE_BODY: true
+            FORCE_BODY: true,
+            SAFE_FOR_XML: false
         };
 
         const sanitizeMarkdown = (text) => DOMPurify.sanitize(marked.parse(text), cleanConfig);
@@ -243,7 +283,7 @@
                     convertedMarkdown = true;
                 });
 
-                const panelsChanged = convertedMarkdown && replaceScriptedPanels(documentNode);
+                const panelsChanged = replaceScriptedPanels(documentNode);
                 const citationsChanged = role === 'assistant' && /\[M\d/.test(documentNode.body.innerHTML)
                     && decorateMemoryCitations(documentNode);
                 if (convertedMarkdown || panelsChanged || citationsChanged) {
@@ -255,25 +295,26 @@
             return decorateHtml(sanitized, role);
         };
 
-        const renderMarkdown = (text, role = 'assistant', skipRegex = false, allowHtml = true) => {
+        const renderMarkdown = (text, role = 'assistant', skipRegex = false, allowHtml = true, depth = 0) => {
             if (!text) return '';
             // 记忆的轮次会随删改楼层变化，带引用的回复按当前对照表缓存，轮次变了角标跟着更新。
             const citationVersion = role === 'assistant' && text.includes('[M') ? getMemoryCitationVersion() : '';
-            const cacheKey = `${role}_${skipRegex}_${allowHtml}_${citationVersion}_${text}`;
+            const depthKey = skipRegex ? '' : getDisplayRegexDepthKey(depth, role);
+            const cacheKey = `${role}_${skipRegex}_${allowHtml}_${depthKey}_${citationVersion}_${text}`;
             const cached = renderedCache.get(cacheKey);
             if (cached !== undefined) return cached;
 
             let processed = role === 'assistant'
-                ? restoreCitations(applyDisplayRegex(protectCitations(text), role, skipRegex))
-                : applyDisplayRegex(text, role, skipRegex);
+                ? restoreCitations(applyDisplayRegex(protectCitations(text), role, skipRegex, depth))
+                : applyDisplayRegex(text, role, skipRegex, depth);
             if (!allowHtml) {
                 const html = DOMPurify.sanitize(marked.parse(processed, { renderer: markdownOnlyRenderer }));
                 return renderedCache.remember(cacheKey, decorateHtml(html, role));
             }
             const trimmed = processed.trim();
-            const htmlMatch = trimmed.match(/(<!doctype html>|<html\b[^>]*>)/i);
+            const htmlMatch = !trimmed.includes('```') ? findTopLevelHtmlDocumentMatch(trimmed) : null;
 
-            if (htmlMatch && !trimmed.includes('```')) {
+            if (htmlMatch) {
                 const startIndex = htmlMatch.index;
                 const closeTag = '</html>';
                 const closeIndex = trimmed.toLowerCase().lastIndexOf(closeTag);
@@ -296,13 +337,23 @@
                 return renderedCache.remember(cacheKey, result);
             }
 
-            if (/^\s*<(div|table|section|article|aside|header|footer|style|script)/i.test(trimmed)
+            if (/^\s*<(div|table|section|article|aside|header|footer|style|script)\b/i.test(trimmed)
                 && !trimmed.includes('```')) {
+                // 以 <style>/<div>/<script> 开头且包含顶层 <script>（非 iframe[srcdoc] 控制器）的完整交互片段，
+                // 直接走隔离 iframe：既保证脚本可执行，又防止卡片里的 <style>body{...}</style> 污染宿主页面。
+                if (hasDirectScriptTagOutsideSrcdoc(trimmed)) {
+                    const container = document.createElement('div');
+                    container.className = 'html-card-container';
+                    container.style.margin = '0';
+                    container.style.paddingBottom = '0';
+                    container.style.marginBottom = '-1px';
+                    container.appendChild(createIframe(trimmed));
+                    return renderedCache.remember(cacheKey, container.outerHTML);
+                }
                 return renderedCache.remember(cacheKey, renderLeadingHtmlDocument(processed, role));
             }
 
-            const lowerTrimmed = trimmed.toLowerCase();
-            if (lowerTrimmed.includes('<html') || lowerTrimmed.includes('<!doctype')) {
+            if (!trimmed.includes('```') && findTopLevelHtmlDocumentMatch(trimmed)) {
                 processed = processed
                     .replace(/<!DOCTYPE html>/gi, '')
                     .replace(/<\/?html[^>]*>/gi, '')

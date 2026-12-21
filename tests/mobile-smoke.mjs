@@ -39,10 +39,25 @@ try {
       const nav = performance.getEntriesByType('navigation')[0];
       const paintEntries = performance.getEntriesByType('paint');
       const paint = Object.fromEntries(paintEntries.map(entry => [entry.name, Math.round(entry.startTime)]));
-      return { mounted: !!document.querySelector('#app') && !document.querySelector('#app')?.hasAttribute('v-cloak'), bootShell: document.querySelector('#rphub-boot-shell')?.dataset.state || 'absent', domContentLoadedMs: Math.round(nav?.domContentLoadedEventEnd || 0), loadMs: Math.round(nav?.loadEventEnd || 0), firstContentfulPaintMs: paint.firstContentfulPaint || null, appFirstPaintMs: Number(document.documentElement.dataset.appFirstPaint || 0) || null, resources: performance.getEntriesByType('resource').length, bootAtMs: window.__rphubBootAt ? Math.round(window.__rphubBootAt) : null, transferBytes: performance.getEntriesByType('resource').reduce((sum, entry) => sum + (entry.transferSize || 0), 0), decodedBytes: performance.getEntriesByType('resource').reduce((sum, entry) => sum + (entry.decodedBodySize || 0), 0), slowLongTasks: performance.getEntriesByType('longtask')?.length || null, externalCritical: [...document.scripts].map(s => s.src).filter(src => /cdn\\.tailwindcss|unpkg\\.com|cdn\\.jsdelivr/.test(src)) };
+      let srcdocPreserved = null;
+      if (window.RPHubMessageRenderer && window.DOMPurify && window.marked) {
+        const renderer = window.RPHubMessageRenderer.createMessageRenderer({
+          processRegex: t => t,
+          replaceUserPlaceholder: t => t,
+          createExecutableHtmlIframe: () => document.createElement('iframe'),
+          marked: window.marked,
+          DOMPurify: window.DOMPurify
+        });
+        const sample = '<style>.c{}</style><div class="c"><button>go</button></div><div class="o"><iframe sandbox="allow-scripts allow-same-origin" srcdoc="&lt;!doctype html&gt;&lt;style&gt;body{}&lt;/style&gt;&lt;script&gt;/*--&gt;*/1&lt;/script&gt;"></iframe></div>';
+        const rendered = renderer.renderMarkdown(sample, 'assistant', true, true, 0);
+        const doc = new DOMParser().parseFromString(rendered, 'text/html');
+        const iframe = doc.querySelector('iframe');
+        srcdocPreserved = Boolean(iframe && (iframe.getAttribute('srcdoc') || '').includes('<script>'));
+      }
+      return { mounted: !!document.querySelector('#app') && !document.querySelector('#app')?.hasAttribute('v-cloak'), bootShell: document.querySelector('#rphub-boot-shell')?.dataset.state || 'absent', srcdocPreserved, domContentLoadedMs: Math.round(nav?.domContentLoadedEventEnd || 0), loadMs: Math.round(nav?.loadEventEnd || 0), firstContentfulPaintMs: paint.firstContentfulPaint || null, appFirstPaintMs: Number(document.documentElement.dataset.appFirstPaint || 0) || null, resources: performance.getEntriesByType('resource').length, bootAtMs: window.__rphubBootAt ? Math.round(window.__rphubBootAt) : null, transferBytes: performance.getEntriesByType('resource').reduce((sum, entry) => sum + (entry.transferSize || 0), 0), decodedBytes: performance.getEntriesByType('resource').reduce((sum, entry) => sum + (entry.decodedBodySize || 0), 0), slowLongTasks: performance.getEntriesByType('longtask')?.length || null, externalCritical: [...document.scripts].map(s => s.src).filter(src => /cdn\\.tailwindcss|unpkg\\.com|cdn\\.jsdelivr/.test(src)) };
     });
     console.log(route, JSON.stringify(result), errors.length ? errors.join(' | ') : 'no page errors');
-    if (!result.mounted || errors.length || result.externalCritical.length || (route === '/' && result.bootShell !== 'ready')) failed = true;
+    if (!result.mounted || errors.length || result.externalCritical.length || (route === '/' && (result.bootShell !== 'ready' || result.srcdocPreserved !== true))) failed = true;
     await page.close();
   }
 } finally {

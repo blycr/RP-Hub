@@ -631,6 +631,9 @@ const app = createApp({
                 .replace(/(srcdoc\s*=\s*")([^"]*)(")/gi, (_, open, body, close) => (
                     open + body.replace(/\{\{\s*user\s*\}\}/gi, () => srcdocEscapedName) + close
                 ))
+                .replace(/(srcdoc\s*=\s*')([^']*)(')/gi, (_, open, body, close) => (
+                    open + body.replace(/\{\{\s*user\s*\}\}/gi, () => srcdocEscapedName) + close
+                ))
                 .replace(/\{\{\s*user\s*\}\}/gi, () => escapedName);
         };
         const buildUserInfoPrompt = () => BUILTIN_PROMPTS.buildUserInfoPrompt(user);
@@ -4319,7 +4322,42 @@ const app = createApp({
                     console.error(`Regex error in script "${script.name || 'Unnamed'}":`, e.message);
                 }
             });
+            if (isPrompt && /\{\{\s*user\s*\}\}/i.test(result)) {
+                result = replaceUserNamePlaceholder(result);
+            }
             return role === 'assistant' ? getStyleFilteredContent(result, options.message) : result;
+        };
+        const depthConstrainedDisplayScripts = computed(() => orderedScripts.value.filter(script => (
+            script
+            && script.enabled !== false
+            && !script.promptOnly
+            && ((script.minDepth !== null && script.minDepth !== undefined)
+                || (script.maxDepth !== null && script.maxDepth !== undefined))
+        )));
+        const getMessageDisplayDepth = (index) => {
+            const numericIndex = Number(index);
+            if (!Number.isFinite(numericIndex) || numericIndex < 0) return 0;
+            return Math.max(0, chatHistory.value.length - 1 - numericIndex);
+        };
+        // 仅当存在带 minDepth/maxDepth 的显示正则时生成深度签名，保证普通卡片 0 额外重渲染，
+        // 且历史消息一旦跨过所有深度阈值后签名稳定，后续轮次不再抖动。
+        const getDisplayRegexDepthKey = (depth = 0, role = 'assistant') => {
+            const scripts = depthConstrainedDisplayScripts.value;
+            if (!scripts.length || role === 'system') return '';
+            const numericDepth = Number.isFinite(Number(depth)) ? Number(depth) : 0;
+            let mask = '';
+            for (let i = 0; i < scripts.length; i++) {
+                const script = scripts[i];
+                const placement = script.placement || [1, 2];
+                const roleMatches = (role === 'user' && placement.includes(1))
+                    || (role === 'assistant' && placement.includes(2))
+                    || (role !== 'user' && role !== 'assistant');
+                const depthMatches = roleMatches
+                    && (script.minDepth === null || script.minDepth === undefined || numericDepth >= script.minDepth)
+                    && (script.maxDepth === null || script.maxDepth === undefined || numericDepth <= script.maxDepth);
+                mask += depthMatches ? '1' : '0';
+            }
+            return mask;
         };
         // 记忆编号对应的轮次（单轮 3，合并总结 1-5），正文角标和判断依据弹窗都显示轮次。
         const memoryCitationLabels = computed(() => new Map(flattenClassicMemories(classicMemories.value)
@@ -4337,9 +4375,11 @@ const app = createApp({
         } = createMessageRenderer({
             processRegex,
             replaceUserPlaceholder: replaceUserNamePlaceholder,
+            replaceUserPlaceholderInHtml: replaceUserNamePlaceholderInHtml,
             createExecutableHtmlIframe,
             marked,
             DOMPurify,
+            getDisplayRegexDepthKey,
             getMemoryCitationLabel: no => memoryCitationLabels.value.get(no),
             getMemoryCitationVersion: () => memoryCitationVersion.value
         });
@@ -4347,11 +4387,11 @@ const app = createApp({
             clearMessageRenderCaches();
         }, { deep: true });
 
-        const messageUsesHtmlFrame = (msg) => {
+        const messageUsesHtmlFrame = (msg, depth = 0) => {
             if (!msg || !msg.content) return false;
-            if (msg.isTriggered) return msg.showRaw && contentUsesHtmlFrame(msg.content, msg.role);
+            if (msg.isTriggered) return msg.showRaw && contentUsesHtmlFrame(msg.content, msg.role, false, depth);
             const parsed = parseMessage(msg);
-            return contentUsesHtmlFrame(parsed.main || msg.content, msg.role);
+            return contentUsesHtmlFrame(parsed.main || msg.content, msg.role, false, depth);
         };
 
         const messageHasUiTemplateBlocks = (msg) => {
@@ -4368,13 +4408,13 @@ const app = createApp({
             && activeUiTemplates.value.length > 0
         );
 
-        const messageUsesWideLayout = (msg) => {
+        const messageUsesWideLayout = (msg, depth = 0) => {
             if (!msg) return false;
             return !!(
                 msg.reasoning
                 || parseMessage(msg).cot
                 || (Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0)
-                || messageUsesHtmlFrame(msg)
+                || messageUsesHtmlFrame(msg, depth)
                 || messageHasUiTemplateBlocks(msg)
                 || messageHasPendingUiTemplate(msg)
             );
@@ -9013,7 +9053,7 @@ const app = createApp({
                     }
                 };
                 reader.readAsText(file);
-            } else if (file.type === 'image/png' || file.name.endsWith('.png')) {
+            } else if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
                 const reader = new FileReader();
                 reader.onload = async (e) => {
                     try {
@@ -9703,7 +9743,7 @@ const app = createApp({
             isBatchDeleteMode, isNavigationOpen, selectedCharacterIndices, toggleBatchDeleteMode, toggleCharacterSelection, batchDeleteCharacters,
             handleAvatarUpload, importCharacter,
             createPreset, editPreset, savePreset, deletePreset,
-            renderMarkdown, messageUsesWideLayout, parseCot, parseMessage, lastSelfIndex, offscreenRowHeights, closeCharacterEditor: () => showCharacterEditor.value = false,
+            renderMarkdown, getMessageDisplayDepth, getDisplayRegexDepthKey, messageUsesWideLayout, parseCot, parseMessage, lastSelfIndex, offscreenRowHeights, closeCharacterEditor: () => showCharacterEditor.value = false,
             openExportModal: (type) => {
                 exportType.value = type;
                 selectedExportIndices.value.clear();

@@ -147,7 +147,153 @@ test('replaceUserNamePlaceholderInHtml escapes quotes and angle brackets inside 
     assert.doesNotMatch(out, /\{\{user\}\}/);
     assert.ok(out.includes('&amp;quot;'), 'double quotes inside srcdoc must be double-escaped');
     assert.ok(out.includes('&amp;lt;'), 'angle brackets inside srcdoc must be double-escaped');
+
+    const singleQuoteFrameHtml = "<iframe sandbox='allow-scripts' srcdoc='<p>{{user}}</p>'></iframe>";
+    const sqOut = sandbox.replaceUserNamePlaceholderInHtml(singleQuoteFrameHtml);
+    assert.doesNotMatch(sqOut, /\{\{user\}\}/);
+    assert.ok(sqOut.includes('&amp;lt;'), 'single-quoted srcdoc must also double-escape angle brackets');
     assert.match(indexHtml, /replaceUserNamePlaceholderInHtml\(html\)/);
+});
+
+test('createMessageRenderer preserves iframe srcdoc (SAFE_FOR_XML:false), isolates direct-script HTML, honors depth, and substitutes post-regex {{user}}', () => {
+    const coreUtilsSrc = fs.readFileSync(path.join(rootDir, 'assets/js/core-utils.js'), 'utf8');
+    const seenSanitizeConfigs = [];
+    const wrappedFrames = [];
+    const windowObj = {
+        RPHubBuiltinContent: { imageStyleArtists: {} },
+    };
+    const makeEl = (tag) => {
+        const el = {
+            tagName: tag.toUpperCase(),
+            className: '',
+            style: {},
+            attrs: {},
+            children: [],
+            setAttribute(k, v) { this.attrs[k] = String(v); },
+            getAttribute(k) { return this.attrs[k] ?? null; },
+            appendChild(child) { this.children.push(child); return child; },
+            get outerHTML() {
+                const attrStr = Object.entries(this.attrs).map(([k, v]) => ` ${k}="${v}"`).join('');
+                const cls = this.className ? ` class="${this.className}"` : '';
+                const inner = this.children.map(c => c.outerHTML).join('');
+                return `<${tag}${cls}${attrStr}>${inner}</${tag}>`;
+            }
+        };
+        return el;
+    };
+    const sandbox = {
+        window: windowObj,
+        document: { createElement: makeEl },
+        NodeFilter: { SHOW_TEXT: 4 },
+        DOMParser: class {
+            parseFromString(html) {
+                return {
+                    body: { childNodes: [], innerHTML: String(html || '') },
+                    querySelectorAll: () => [],
+                    createTreeWalker: () => ({ nextNode: () => false }),
+                };
+            }
+        },
+        Vue: { computed: () => ({}), reactive: (v) => v, ref: (v) => ({ value: v }), watch: () => {} },
+        console,
+        Map,
+        Set,
+        RegExp,
+        String,
+        Number,
+        Boolean,
+        Array,
+        Object,
+        Error,
+        JSON,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(coreUtilsSrc, sandbox);
+    vm.runInContext(runtimeServicesSrc, sandbox);
+
+    // 1. normalizeImportedRegexScript must preserve 0 for minDepth/maxDepth
+    const importedReg = windowObj.RPHubCardUtils.normalizeImportedRegexScript({
+        name: 'latest-only',
+        regex: 'x',
+        replacement: 'y',
+        minDepth: 0,
+        maxDepth: 0,
+    });
+    assert.equal(importedReg.minDepth, 0);
+    assert.equal(importedReg.maxDepth, 0);
+
+    // 2. Renderer tests
+    const renderer = windowObj.RPHubMessageRenderer.createMessageRenderer({
+        processRegex: (text, { depth }) => {
+            if (text === '<TURN>') {
+                return depth === 0
+                    ? '<div class="latest">LATEST:{{user}}</div>'
+                    : '<div class="old">OLD:{{user}}</div>';
+            }
+            if (text === '<SQ>') {
+                return "[prefix]\n<iframe title='sq' sandbox='allow-scripts' srcdoc='<!DOCTYPE html><html><body>{{user}}</body></html>'></iframe>";
+            }
+            return text;
+        },
+        replaceUserPlaceholder: (t) => String(t).replace(/\{\{\s*user\s*\}\}/gi, 'Alice'),
+        replaceUserPlaceholderInHtml: (t) => String(t).replace(/\{\{\s*user\s*\}\}/gi, 'Alice&amp;Bob'),
+        createExecutableHtmlIframe: (html) => {
+            wrappedFrames.push(html);
+            const f = makeEl('iframe');
+            f.setAttribute('data-wrapped', '1');
+            f.setAttribute('srcdoc', html);
+            return f;
+        },
+        marked: {
+            Renderer: class {},
+            parse: (s) => `<p>${s}</p>`,
+        },
+        DOMPurify: {
+            sanitize: (html, cfg) => {
+                if (cfg) seenSanitizeConfigs.push(cfg);
+                return String(html || '');
+            },
+        },
+    });
+
+    // Display depth=0 vs depth=1 must produce distinct output & substitute post-regex {{user}}
+    const d0 = renderer.renderMarkdown('<TURN>', 'assistant', false, true, 0);
+    const d1 = renderer.renderMarkdown('<TURN>', 'assistant', false, true, 1);
+    assert.match(d0, /LATEST:Alice&amp;Bob/);
+    assert.match(d1, /OLD:Alice&amp;Bob/);
+
+    // cleanConfig must disable SAFE_FOR_XML and allow form event attributes
+    assert.ok(seenSanitizeConfigs.length > 0);
+    assert.equal(seenSanitizeConfigs[0].SAFE_FOR_XML, false);
+    assert.ok(seenSanitizeConfigs[0].ADD_ATTR.includes('srcdoc'));
+    assert.ok(seenSanitizeConfigs[0].ADD_ATTR.includes('onchange'));
+    assert.ok(seenSanitizeConfigs[0].ADD_ATTR.includes('oninput'));
+    assert.ok(seenSanitizeConfigs[0].ADD_ATTR.includes('onsubmit'));
+
+    // Single-quoted iframe[srcdoc='<!DOCTYPE html>...'] after text must NOT be mis-split as top-level HTML doc
+    const wrappedBeforeSq = wrappedFrames.length;
+    const sqHtml = renderer.renderMarkdown('<SQ>', 'assistant', false, true, 0);
+    assert.equal(wrappedFrames.length, wrappedBeforeSq, 'iframe[srcdoc] must not trigger outer createExecutableHtmlIframe');
+    assert.match(sqHtml, /title='sq'/);
+    assert.match(sqHtml, /Alice&amp;Bob/);
+
+    // Leading <style>+<div>+<script> without <html> must be isolated in createExecutableHtmlIframe
+    const directScriptHtml = '<style>body{background:red!important}</style><div>hi</div><script>window.x=1;</script>';
+    const isolatedOut = renderer.renderMarkdown(directScriptHtml, 'assistant', true, true, 0);
+    assert.equal(wrappedFrames.length, wrappedBeforeSq + 1);
+    assert.match(isolatedOut, /data-wrapped="1"/);
+    assert.equal(renderer.contentUsesHtmlFrame(directScriptHtml, 'assistant', true, 0), true);
+
+    // Leading HTML with iframe[srcdoc="...&lt;script&gt;..."] (no direct <script>) must NOT be double-wrapped
+    const controllerHtml = '<style>.card{}</style><div class="card"><button>Open</button></div><div class="owner"><iframe srcdoc="&lt;!doctype html&gt;&lt;script&gt;1&lt;/script&gt;"></iframe></div>';
+    const wrappedBeforeCtrl = wrappedFrames.length;
+    const ctrlOut = renderer.renderMarkdown(controllerHtml, 'assistant', true, true, 0);
+    assert.equal(wrappedFrames.length, wrappedBeforeCtrl, 'iframe[srcdoc] controller must stay in host DOM without double-wrapping');
+    assert.match(ctrlOut, /class="card"/);
+
+    // index.html must pass message depth into renderMarkdown and v-memo
+    assert.match(indexHtml, /v-memo="\[msg, displayIndex % 5, getDisplayRegexDepthKey\(getMessageDisplayDepth\(index\), msg\.role\)\]"/);
+    assert.match(indexHtml, /renderMarkdown\(stripUiTemplateUpdateBlock\(parseMessage\(msg\)\.main\), msg\.role, false, true, getMessageDisplayDepth\(index\)\)/);
 });
 
 test('filterBlockedStyleText preserves Markdown block prefixes and balanced emphasis markers', () => {

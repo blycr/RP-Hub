@@ -278,7 +278,7 @@
                     </div>
 
                     <template v-if="currentCharacter && chatHistory.length > 0">
-                    <chat-message-row v-for="({ msg, index }, displayIndex) in displayedChatMessages" :key="index" v-memo="[msg, displayIndex % 5]">
+                    <chat-message-row v-for="({ msg, index }, displayIndex) in displayedChatMessages" :key="index" v-memo="[msg, displayIndex % 5, getDisplayRegexDepthKey(getMessageDisplayDepth(index), msg.role)]">
                     <div ref="messageElements"
                         :data-role="msg.role"
                         :data-chat-index="index"
@@ -288,7 +288,7 @@
                         <div v-if="offscreenRowHeights.has(msg) && !msg.isEditing_Message"
                             :style="{ height: offscreenRowHeights.get(msg) + 'px' }"></div>
                         <div v-else
-                            :class="['flex centered-message-shell max-w-[99%]', settings.immersiveMode ? 'immersive-message-shell' : 'standard-message-shell', messageUsesWideLayout(msg) || msg.isEditing_Message ? 'w-full' : '', msg.isSelf ? 'flex-row-reverse' : 'flex-row']">
+                            :class="['flex centered-message-shell max-w-[99%]', settings.immersiveMode ? 'immersive-message-shell' : 'standard-message-shell', messageUsesWideLayout(msg, getMessageDisplayDepth(index)) || msg.isEditing_Message ? 'w-full' : '', msg.isSelf ? 'flex-row-reverse' : 'flex-row']">
                             <!-- Avatar -->
                             <div v-show="!settings.immersiveMode"
                                 :class="['flex-shrink-0 select-none', msg.shouldAnimate && msg.role !== 'system' ? 'animate-message-fade-in' : '']">
@@ -308,7 +308,7 @@
                             </div>
 
                             <div
-                                :class="['flex flex-col min-w-0', settings.immersiveMode ? 'immersive-message-column' : '', messageUsesWideLayout(msg) || msg.isEditing_Message ? 'flex-1 w-full' : '', msg.isSelf ? 'items-end' : 'items-start']">
+                                :class="['flex flex-col min-w-0', settings.immersiveMode ? 'immersive-message-column' : '', messageUsesWideLayout(msg, getMessageDisplayDepth(index)) || msg.isEditing_Message ? 'flex-1 w-full' : '', msg.isSelf ? 'items-end' : 'items-start']">
                                 <!-- Name (Outside Bubble) -->
                                 <div v-show="!settings.immersiveMode"
                                     :class="['msg-name-tag truncate max-w-[210px] md:max-w-[250px]', msg.isSelf ? 'ml-auto mr-1' : 'mr-auto ml-1', msg.shouldAnimate && msg.role !== 'system' ? 'animate-message-fade-in' : '']">
@@ -316,11 +316,11 @@
                                 </div>
                                 <!-- Message Bubble -->
                                 <div class="group relative"
-                                    :class="{'w-full': messageUsesWideLayout(msg) || msg.isEditing_Message, 'message-edit-group': msg.isEditing_Message}">
+                                    :class="{'w-full': messageUsesWideLayout(msg, getMessageDisplayDepth(index)) || msg.isEditing_Message, 'message-edit-group': msg.isEditing_Message}">
                                     <div @click="handleGeneratedImageReroll($event, index)"
                                         :class="['msg-bubble-glass p-0 text-sm md:text-base leading-relaxed overflow-hidden',
                                         msg.shouldAnimate && !(msg.role === 'assistant' && msg.reasoning) ? (msg.role === 'system' ? 'animate-bubble-swap' : 'animate-message-in') : '',
-                                        messageUsesWideLayout(msg) || msg.isEditing_Message ? 'w-full' : '',
+                                        messageUsesWideLayout(msg, getMessageDisplayDepth(index)) || msg.isEditing_Message ? 'w-full' : '',
                                         msg.isSelf ? 'msg-bubble--self' : msg.role === 'system' ? 'msg-bubble--system' : '']">
 
 
@@ -357,12 +357,12 @@
                                             class="cursor-pointer hover:opacity-80 transition-opacity" title="点击收起">
                                             <div class="markdown-body"
                                                 :style="settings.fontSize ? { fontSize: settings.fontSize + 'px' } : {}"
-                                                v-html="renderMarkdown(msg.content, msg.role)">
+                                                v-html="renderMarkdown(msg.content, msg.role, false, true, getMessageDisplayDepth(index))">
                                             </div>
                                         </div>
 
                                         <div v-else :key="msg.id || currentCharacter.uuid" class="message-content-wrapper" @click="openMemoryCitation"
-                                            :class="{'w-full': messageUsesWideLayout(msg), 'has-user-images': msg.role === 'user' && Array.isArray(msg.imageAttachments) && msg.imageAttachments.length}">
+                                            :class="{'w-full': messageUsesWideLayout(msg, getMessageDisplayDepth(index)), 'has-user-images': msg.role === 'user' && Array.isArray(msg.imageAttachments) && msg.imageAttachments.length}">
                                             <div v-if="msg.role === 'user' && Array.isArray(msg.imageAttachments) && msg.imageAttachments.length"
                                                 :class="['grid gap-1.5 p-1', msg.imageAttachments.length === 1 ? 'grid-cols-1 w-fit' : 'grid-cols-2 w-[min(24rem,78vw)]']">
                                                 <img v-for="(image, imageIndex) in msg.imageAttachments"
@@ -489,7 +489,7 @@
                                                     <div v-if="streamingContent.text"
                                                         class="markdown-body"
                                                         :style="settings.fontSize ? { fontSize: settings.fontSize + 'px' } : {}"
-                                                        v-html="renderMarkdown(streamingContent.text, msg.role)">
+                                                        v-html="renderMarkdown(streamingContent.text, msg.role, false, true, getMessageDisplayDepth(index))">
                                                     </div>
                                                     <div v-if="streamingContent.showSpinner"
                                                         class="flex flex-col items-center justify-center p-8 w-full mt-2 gap-4 opacity-90">
@@ -502,7 +502,7 @@
                                                 <template v-else>
                                                     <div class="markdown-body"
                                                         :style="settings.fontSize ? { fontSize: settings.fontSize + 'px' } : {}"
-                                                        v-html="renderMarkdown(stripUiTemplateUpdateBlock(parseMessage(msg).main), msg.role)">
+                                                        v-html="renderMarkdown(stripUiTemplateUpdateBlock(parseMessage(msg).main), msg.role, false, true, getMessageDisplayDepth(index))">
                                                     </div>
                                                 </template>
                                             </template>
