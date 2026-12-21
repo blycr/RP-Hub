@@ -787,6 +787,33 @@
     };
 
     const readContent = message => message?.content || '';
+    const PREFIX_CACHE_SENSITIVE_WI_POSITIONS = new Set([
+        'system_top',
+        'global_note',
+        'before_char',
+        'after_char',
+        'assistant_top'
+    ]);
+    const PREFIX_CACHE_MAX_SAFE_WI_DEPTH = 2;
+    const CLASSIC_MEMORY_BATCH_STEP_FLOORS = 10;
+
+    // 判断单条世界书在运行时是否可能破坏前缀 KV 缓存：
+    // 仅对“非始终常驻”或“概率随机触发 (<100%)”且插入位置靠前（系统提示词/角色前后/助手顶部/较深历史）的条目返回 true。
+    const shouldRerouteWorldInfoForPrefixCache = (entry) => {
+        if (!entry || entry.enabled === false) return false;
+        const probability = Math.min(100, toNonNegativeNumber(entry.probability, 100));
+        const isProbabilistic = entry.useProbability !== false && probability < 100;
+        const isDynamic = !entry.constant || isProbabilistic;
+        if (!isDynamic) return false;
+        const position = entry.position || 'at_depth';
+        if (PREFIX_CACHE_SENSITIVE_WI_POSITIONS.has(position)) return true;
+        if (position === 'at_depth') {
+            const depth = entry.depth !== undefined ? toNonNegativeNumber(entry.depth, 4) : 4;
+            return depth > PREFIX_CACHE_MAX_SAFE_WI_DEPTH;
+        }
+        return false;
+    };
+
     const resolveWorldInfoEntries = (entries, messages, settings = {}, optionsOrReader = {}) => {
         const options = typeof optionsOrReader === 'function'
             ? { getHistoryContent: optionsOrReader }
@@ -837,6 +864,8 @@
             if (!a.constant && b.constant) return 1;
             return (b.order || 0) - (a.order || 0);
         });
+        const prefixCacheGuard = settings?.prefixCacheGuard !== false;
+        const reroutedEntries = [];
         const groups = {
             system_top: [],
             global_note: [],
@@ -847,12 +876,16 @@
             at_depth: []
         };
         resolvedEntries.forEach(entry => {
-            const position = Object.prototype.hasOwnProperty.call(groups, entry.position) ? entry.position : 'at_depth';
+            let position = Object.prototype.hasOwnProperty.call(groups, entry.position) ? entry.position : 'at_depth';
+            if (prefixCacheGuard && shouldRerouteWorldInfoForPrefixCache(entry)) {
+                position = 'user_top';
+                reroutedEntries.push(entry);
+            }
             groups[position].push(entry);
         });
         Object.values(groups).forEach(group => group.sort((a, b) => (a.order || 0) - (b.order || 0)));
 
-        return { entries: resolvedEntries, groups, triggerMap };
+        return { entries: resolvedEntries, groups, triggerMap, reroutedEntries };
     };
 
     const buildContextViewerState = ({
@@ -1026,6 +1059,12 @@
                     ...(lastUserMessage._worldInfoEntries || []),
                     ...userTopEntries
                 ];
+            } else {
+                finalMessages.push({
+                    role: 'user',
+                    content: joinEntries(userTopEntries),
+                    _worldInfoEntries: [...userTopEntries]
+                });
             }
         }
 
@@ -1348,6 +1387,25 @@
         return Math.max(MIN_PROTECTED_RAW_FLOORS, Math.min(baseline, keptFloors));
     };
 
+    // 经典总结记忆 5 轮（10 楼）批处理滞回：
+    // 处于甜点线内（未紧急收紧保留窗口）时，按 10 楼整数倍推进替换边界，
+    // 让 5 轮内有 4 轮连同最近保留原文一起稳定命中前缀缓存；一旦超甜点线自动退回即时收紧保安全。
+    const computeBatchedSummaryCandidateCount = ({
+        totalFloors = 0,
+        effectiveKeepFloors = 20,
+        configuredKeepFloors = 20,
+        batchStepFloors = CLASSIC_MEMORY_BATCH_STEP_FLOORS
+    } = {}) => {
+        const total = Math.max(0, Math.floor(Number(totalFloors) || 0));
+        const effective = Math.max(MIN_PROTECTED_RAW_FLOORS, Math.floor(Number(effectiveKeepFloors) || 20));
+        const configured = Math.max(MIN_PROTECTED_RAW_FLOORS, Math.floor(Number(configuredKeepFloors) || effective));
+        const rawCandidate = Math.max(0, total - effective);
+        if (rawCandidate === 0) return 0;
+        if (effective < configured) return rawCandidate;
+        const step = Math.max(2, Math.floor(Number(batchStepFloors) || CLASSIC_MEMORY_BATCH_STEP_FLOORS));
+        return Math.floor(rawCandidate / step) * step;
+    };
+
     const enforceHardCapOnMessages = ({
         messages = [],
         safePrefixCount = 1,
@@ -1594,8 +1652,10 @@
         buildConversationTurnSnapshot,
         buildModelBudgetKey,
         buildProximalFormatAnchor,
+        computeBatchedSummaryCandidateCount,
         computeEffectiveSummaryKeepFloors,
         enforceHardCapOnMessages,
+        shouldRerouteWorldInfoForPrefixCache,
         escapeXmlAttribute,
         escapeXmlText,
         estimateMessagesBaseTokens,

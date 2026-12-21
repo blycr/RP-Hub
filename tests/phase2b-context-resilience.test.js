@@ -227,7 +227,10 @@ test('structured dual-track memory prompts and Phase 2B UI/app hooks are wired c
     assert.match(secondaryPrompt, /【硬事实】/);
     assert.match(secondaryPrompt, /【剧情】/);
 
-    assert.match(appSrc, /const effectiveKeepFloors = computeEffectiveSummaryKeepFloors\(/);
+    assert.match(appSrc, /const summaryEffectiveKeepFloors = \(memorySettings\.enabled && classicMemories\.value\.length > 0\)\s*\?\s*computeEffectiveSummaryKeepFloors\(/);
+    assert.match(appSrc, /computeBatchedSummaryCandidateCount\(/);
+    assert.match(appSrc, /shouldRerouteWorldInfoForPrefixCache/);
+    assert.match(indexHtml, /worldinfo-prefix-cache-guard/);
     assert.match(appSrc, /const proximalFormatAnchor = buildProximalFormatAnchor\(/);
     assert.match(appSrc, /const hardCapResult = enforceHardCapOnMessages\(/);
     assert.match(appSrc, /splitDynamicState:\s*true/);
@@ -422,4 +425,90 @@ test('UI template static/dynamic split keeps messages[0] byte-identical across t
     assert.equal(presets.managedPresets.strictFormatGuard.name, '严格格式守卫');
     assert.equal(presets.managedPresets.strictFormatGuard.enabled, false, 'strictFormatGuard must default to OFF');
     assert.doesNotMatch(presets.managedPresets.strictFormatGuard.content, /必须输出\s*<ui_template_updates>/);
+});
+
+test('World Info prefix cache guard reroutes dynamic front-positioned entries to user_top without mutating cards and respects opt-out', () => {
+    const { cu } = loadEnv();
+    const entries = [
+        { comment: '常驻世界观', constant: true, position: 'before_char', order: 1, content: '世界规则' },
+        { comment: '关键词角色设定前', constant: false, keys: ['长剑'], position: 'before_char', order: 2, content: '关于长剑的设定' },
+        { comment: '关键词最顶层', constant: false, keys: ['长剑'], position: 'system_top', order: 1, content: '顶层规则' },
+        { comment: '关键词深层历史', constant: false, keys: ['长剑'], position: 'at_depth', depth: 8, order: 3, content: '深层设定' },
+        { comment: '关键词近端深度', constant: false, keys: ['长剑'], position: 'at_depth', depth: 1, order: 4, content: '近端设定' },
+        { comment: '随机常驻事件', constant: true, useProbability: true, probability: 50, position: 'global_note', order: 5, content: '随机触发' },
+    ];
+    const history = [
+        { role: 'assistant', content: '欢迎来到城邦。' },
+        { role: 'user', content: '我拔出了腰间的长剑。' },
+    ];
+
+    // Default prefixCacheGuard: true -> static stays in before_char, dynamic front/deep entries reroute to user_top
+    const guarded = cu.resolveWorldInfoEntries(entries, history, { scanDepth: 2, maxDepth: 0, prefixCacheGuard: true }, { random: () => 0.1 });
+    assert.deepEqual(Array.from(guarded.groups.before_char, e => e.comment), ['常驻世界观']);
+    assert.deepEqual(Array.from(guarded.groups.system_top, e => e.comment), []);
+    assert.deepEqual(Array.from(guarded.groups.global_note, e => e.comment), []);
+    assert.deepEqual(Array.from(guarded.groups.at_depth, e => e.comment), ['关键词近端深度']);
+    assert.deepEqual(
+        Array.from(guarded.groups.user_top, e => e.comment),
+        ['关键词最顶层', '关键词角色设定前', '关键词深层历史', '随机常驻事件'],
+    );
+    assert.equal(guarded.reroutedEntries.length, 4);
+    // Original card entries must remain unmutated
+    assert.equal(entries[1].position, 'before_char');
+    assert.equal(entries[3].position, 'at_depth');
+    assert.equal(entries[3].depth, 8);
+
+    // Injecting into messages places rerouted entries at the latest user message, leaving prefix untouched
+    const injected = cu.injectContextMessages({
+        messages: [
+            { role: 'system', content: 'SYS' },
+            { role: 'assistant', content: '开场白' },
+            { role: 'user', content: '我拔出了腰间的长剑。' },
+        ],
+        worldInfoGroups: guarded.groups,
+        safeTargetLimit: 1,
+    });
+    assert.equal(injected[0].content, 'SYS');
+    assert.match(injected.at(-1).content, /关于长剑的设定/);
+    assert.match(injected.at(-1).content, /我拔出了腰间的长剑。$/);
+
+    // Explicit opt-out restores original author positions
+    const raw = cu.resolveWorldInfoEntries(entries, history, { scanDepth: 2, maxDepth: 0, prefixCacheGuard: false }, { random: () => 0.1 });
+    assert.deepEqual(Array.from(raw.groups.before_char, e => e.comment), ['常驻世界观', '关键词角色设定前']);
+    assert.deepEqual(Array.from(raw.groups.system_top, e => e.comment), ['关键词最顶层']);
+    assert.deepEqual(Array.from(raw.groups.global_note, e => e.comment), ['随机常驻事件']);
+    assert.deepEqual(Array.from(raw.groups.user_top, e => e.comment), []);
+    assert.equal(raw.reroutedEntries.length, 0);
+});
+
+test('computeBatchedSummaryCandidateCount holds classic summary boundary steady for 5-turn batches inside sweet spot and yields immediately when tightened', () => {
+    const { cu } = loadEnv();
+    // Inside sweet spot (effectiveKeepFloors === configuredKeepFloors === 20):
+    // 22..28 floors -> 0 (wait for first 5-turn / 10-floor batch)
+    for (const totalFloors of [20, 22, 24, 26, 28]) {
+        assert.equal(
+            cu.computeBatchedSummaryCandidateCount({ totalFloors, effectiveKeepFloors: 20, configuredKeepFloors: 20 }),
+            0,
+            `totalFloors=${totalFloors} should stay at 0 inside first batch`,
+        );
+    }
+    // 30..38 floors -> locked at 10 (5 turns) for 4 consecutive turns
+    for (const totalFloors of [30, 32, 34, 36, 38]) {
+        assert.equal(
+            cu.computeBatchedSummaryCandidateCount({ totalFloors, effectiveKeepFloors: 20, configuredKeepFloors: 20 }),
+            10,
+            `totalFloors=${totalFloors} should hold boundary at 10 floors`,
+        );
+    }
+    // 40 floors -> advances cleanly to 20 (10 turns)
+    assert.equal(
+        cu.computeBatchedSummaryCandidateCount({ totalFloors: 40, effectiveKeepFloors: 20, configuredKeepFloors: 20 }),
+        20,
+    );
+
+    // Past sweet spot (effectiveKeepFloors tightened from 20 -> 12): bypasses batching immediately for safety
+    assert.equal(
+        cu.computeBatchedSummaryCandidateCount({ totalFloors: 26, effectiveKeepFloors: 12, configuredKeepFloors: 20 }),
+        14,
+    );
 });

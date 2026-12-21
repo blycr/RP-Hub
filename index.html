@@ -2580,6 +2580,23 @@
                                         <input id="worldinfo-max-depth" type="range" v-model.number="worldInfoSettings.maxDepth" @change="saveWorldInfoSettings" min="0" max="50" step="1"
                                             class="compact-range w-full h-1.5 bg-primary-100 rounded-lg appearance-none cursor-pointer accent-primary-500">
                                     </div>
+                                    <!-- Prefix Cache Guard -->
+                                    <div class="md:col-span-2 pt-3 border-t border-gray-100 flex items-start justify-between gap-4">
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-2 flex-wrap">
+                                                <label for="worldinfo-prefix-cache-guard" class="font-semibold text-gray-700 cursor-pointer">前缀缓存保护</label>
+                                                <span class="text-[11px] font-medium px-2 py-0.5 rounded-full"
+                                                    :class="worldInfoSettings.prefixCacheGuard ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-gray-100 text-gray-500 border border-gray-200'">
+                                                    {{ worldInfoSettings.prefixCacheGuard ? (prefixCacheGuardedWorldInfoCount > 0 ? `当前角色受保护 ${prefixCacheGuardedWorldInfoCount} 条` : '已开启') : '已关闭（按原位置插入）' }}
+                                                </span>
+                                            </div>
+                                            <p class="mt-1 text-xs text-gray-500 leading-relaxed">
+                                                发送时自动将非「始终常驻」或随机概率触发的靠前条目（最顶层 / 全局备注 / 角色设定前后 / 助手顶部 / 深度 &gt; 2）无损移至最新用户消息顶部，不修改角色卡原数据。
+                                            </p>
+                                        </div>
+                                        <input id="worldinfo-prefix-cache-guard" type="checkbox" v-model="worldInfoSettings.prefixCacheGuard" @change="saveWorldInfoSettings"
+                                            class="mt-1 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer flex-shrink-0">
+                                    </div>
                                 </div>
                             </div>
                         </div>

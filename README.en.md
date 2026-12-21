@@ -22,6 +22,11 @@ A local-first AI roleplay chat and character card creation web app customized fr
 
 ### Customizations Over Upstream
 - **Unlimited Providers & Multi-Protocol Routing**: Bind chat, UI template, summary, and embedding models independently by `(providerId, modelId)`. Supports `Chat Completions`, `Responses`, `OpenAI Embeddings`, and per-branch OpenCode Go sessions (`x-opencode-session`).
+- **End-to-End Prompt / KV Cache Protection**:
+  - **UI Template Static/Dynamic Split**: Keeps static schemas byte-identical in `messages[0]` while appending live variable state to the latest user message.
+  - **Worldbook Prefix Cache Guard (on by default, toggleable)**: Dynamically reroutes non-constant or probabilistic (`<100%`) front-positioned entries (`system_top`, `global_note`, `before_char`, `after_char`, `assistant_top`, or `at_depth > 2`) to `user_top` at send time without mutating stored card data; toggleable under **Worldbook → Global Settings**.
+  - **Batched Memory & Hard-Cap Hysteresis**: Advances classic summary replacement in 5-turn (10-floor) batches inside the context sweet spot (falling back to immediate tightening above sweet spot) and applies 100% → 85% monotonic batch trimming at the hard cap.
+- **Duplicate-Import Protection & In-Place Update**: Importing a card matching an existing `plazaId` or exact name prompts a 3-way modal (**Overwrite & Update in place** preserving chats/branches/memories while syncing lorebook/regex/UI templates, **Save as New Copy**, or **Cancel**).
 - **Self-Hosted Static Delivery**: Vue, marked, DOMPurify, SortableJS, localForage, and compiled Tailwind CSS are pinned and committed under `assets/vendor/` with a startup watchdog (`assets/js/boot.js`) to eliminate mobile CDN white screens.
 - **Privacy Defaults**: Upstream plaintext cloud backup is intentionally omitted; remote update-check polling is disabled by default (`presence.js` was removed in upstream 2.0.7).
 

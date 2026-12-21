@@ -80,8 +80,10 @@ const {
     buildConversationTurnSnapshot: createConversationTurnSnapshot,
     buildModelBudgetKey,
     buildProximalFormatAnchor,
+    computeBatchedSummaryCandidateCount,
     computeEffectiveSummaryKeepFloors,
     enforceHardCapOnMessages,
+    shouldRerouteWorldInfoForPrefixCache,
     escapeXmlAttribute,
     estimateMessagesBaseTokens,
     estimateTextBaseTokens,
@@ -1969,7 +1971,13 @@ const app = createApp({
         const worldInfoSettings = reactive({
             scanDepth: 2,
             maxDepth: 0,
+            prefixCacheGuard: true
         });
+        const prefixCacheGuardedWorldInfoCount = computed(() => (
+            Array.isArray(worldInfo.value)
+                ? worldInfo.value.filter(entry => shouldRerouteWorldInfoForPrefixCache(entry)).length
+                : 0
+        ));
 
         // Editing States
         const editingCharacter = reactive({ id: undefined, data: {} });
@@ -2814,7 +2822,7 @@ const app = createApp({
 
                 const savedWISettings = await getStoredValue('worldinfo_settings');
                 if (savedWISettings) {
-                    ['scanDepth', 'maxDepth'].forEach(key => {
+                    ['scanDepth', 'maxDepth', 'prefixCacheGuard'].forEach(key => {
                         if (savedWISettings[key] !== undefined) worldInfoSettings[key] = savedWISettings[key];
                     });
                 }
@@ -4034,7 +4042,11 @@ const app = createApp({
             if (!memorySettings.enabled
                 || classicMemories.value.length === 0) return predictedLength;
 
-            const candidateCount = chatRoundStats.value.floors - memorySettings.summaryKeepFloors;
+            const candidateCount = computeBatchedSummaryCandidateCount({
+                totalFloors: chatRoundStats.value.floors,
+                effectiveKeepFloors: memorySettings.summaryKeepFloors,
+                configuredKeepFloors: memorySettings.summaryKeepFloors
+            });
             if (candidateCount <= 0) return predictedLength;
             const { groups, singles } = groupContextMemories(buildConversationTurnSnapshot().turns, candidateCount);
             const getRoleLength = (turnInfo, role) => {
@@ -5623,9 +5635,23 @@ const app = createApp({
             systemPromptParts.push(userPrompt);
 
             // 7. 记忆引用：正文承接某条总结记忆时在句末标注编号，界面据此展示判断依据。
-            // 聊天还没超过保留楼层时上下文里没有总结记忆，不发送引用要求。
-            const memoryCitationEnabled = memorySettings.enabled && classicMemories.value.length > 0
-                && postprocessedChatHistory.length > memorySettings.summaryKeepFloors;
+            // 结合 5 轮批处理滞回计算本次实际进入上下文的总结边界；未达批次阈值时不提前注入引用要求，保护顶部 system 缓存。
+            const summaryEffectiveKeepFloors = (memorySettings.enabled && classicMemories.value.length > 0)
+                ? computeEffectiveSummaryKeepFloors({
+                    messages: postprocessedChatHistory,
+                    configuredKeepFloors: memorySettings.summaryKeepFloors,
+                    budget: currentModelContextBudget.value,
+                    calibration: currentModelTokenCalibration.value
+                })
+                : memorySettings.summaryKeepFloors;
+            const summaryCandidateCount = (memorySettings.enabled && classicMemories.value.length > 0)
+                ? computeBatchedSummaryCandidateCount({
+                    totalFloors: postprocessedChatHistory.length,
+                    effectiveKeepFloors: summaryEffectiveKeepFloors,
+                    configuredKeepFloors: memorySettings.summaryKeepFloors
+                })
+                : 0;
+            const memoryCitationEnabled = summaryCandidateCount > 0;
             if (memoryCitationEnabled) systemPromptParts.push(BUILTIN_PROMPTS.memoryCitationInstruction);
 
             const activeToolPrompt = buildActiveToolSystemPrompt(requestTools);
@@ -5724,13 +5750,7 @@ const app = createApp({
 
             if (memorySettings.enabled
                 && classicMemories.value.length > 0) {
-                const effectiveKeepFloors = computeEffectiveSummaryKeepFloors({
-                    messages: chatHistoryForContext,
-                    configuredKeepFloors: memorySettings.summaryKeepFloors,
-                    budget: currentModelContextBudget.value,
-                    calibration: currentModelTokenCalibration.value
-                });
-                const candidateCount = Math.max(0, chatHistoryForContext.length - effectiveKeepFloors);
+                const candidateCount = summaryCandidateCount;
                 if (candidateCount > 0) {
                     const { turns } = buildConversationTurnSnapshot(chatHistoryForContext, { alreadyPostprocessed: true });
                     const { groups, singles } = groupContextMemories(turns, candidateCount);
@@ -9931,7 +9951,7 @@ const app = createApp({
             showRegexEditor, showWorldInfoEditor, editingRegex, editingWorldInfo, worldInfoKeysText, updateEditingWorldInfoKeys,
             saveWorldInfoSettings: () => setStoredValue('worldinfo_settings', worldInfoSettings)
                 .catch(() => showToast('世界书设置保存失败，请重试', 'error')),
-            worldInfoSettings, showWorldInfoSettings, showMemorySettings, settingsHelpTopic, showActiveToolSettings, showUiTemplateSettings, estimatedGenerationTime, currentWaitTime,
+            worldInfoSettings, prefixCacheGuardedWorldInfoCount, showWorldInfoSettings, showMemorySettings, settingsHelpTopic, showActiveToolSettings, showUiTemplateSettings, estimatedGenerationTime, currentWaitTime,
             globalConfirmModal,
 
             // User Setup Method
