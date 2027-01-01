@@ -182,3 +182,100 @@ test('importCharacterData detects duplicates by plazaId or name and supports upd
     assert.equal(hFail.characters.value[0].description, '原设定');
     assert.equal(hFail.characters.value[0].avatar, 'data:image/png;base64,OLD');
 });
+
+test('parseCharacterCardBuffer detects PNG and JSON character cards by content regardless of file extension', () => {
+    const coreSrc = fs.readFileSync(path.join(rootDir, 'assets/js/core-utils.js'), 'utf8').replace(/\r\n/g, '\n');
+    const win = {
+        RPHubBuiltinContent: { imageStyleArtists: [], activeTools: [] },
+        RPHubLatestUpdate: {},
+    };
+    const sandbox = {
+        window: win,
+        console,
+        TextDecoder,
+        TextEncoder,
+        Uint8Array,
+        DataView,
+        ArrayBuffer,
+        atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+        btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    };
+    vm.runInNewContext(coreSrc, sandbox);
+    const cardUtils = win.RPHubCardUtils;
+    assert.equal(typeof cardUtils.isPngBuffer, 'function');
+    assert.equal(typeof cardUtils.parseCharacterCardBuffer, 'function');
+
+    const makeChunk = (type, data) => {
+        const typeBuf = Buffer.from(type, 'ascii');
+        const lenBuf = Buffer.alloc(4);
+        lenBuf.writeUInt32BE(data.length, 0);
+        const crcBuf = Buffer.alloc(4);
+        return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+    };
+    const pngSig = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    const cardPayload = { spec: 'chara_card_v2', data: { name: 'ContentDetected', description: 'desc' } };
+    const charaB64 = Buffer.from(JSON.stringify(cardPayload), 'utf8').toString('base64');
+    const validPng = Buffer.concat([
+        pngSig,
+        makeChunk('tEXt', Buffer.from(`chara\0${charaB64}`, 'utf8')),
+        makeChunk('IEND', Buffer.alloc(0)),
+    ]);
+    const validArrBuf = validPng.buffer.slice(validPng.byteOffset, validPng.byteOffset + validPng.byteLength);
+    const pngResult = cardUtils.parseCharacterCardBuffer(validArrBuf);
+    assert.equal(pngResult.format, 'png');
+    assert.equal(pngResult.data.data.name, 'ContentDetected');
+
+    // PNG without character chunks preserves err.chunks diagnostics
+    const emptyPng = Buffer.concat([pngSig, makeChunk('IEND', Buffer.alloc(0))]);
+    const emptyArrBuf = emptyPng.buffer.slice(emptyPng.byteOffset, emptyPng.byteOffset + emptyPng.byteLength);
+    assert.throws(
+        () => cardUtils.parseCharacterCardBuffer(emptyArrBuf),
+        (err) => err && typeof err.chunks === 'object' && /No character data found in PNG/.test(err.message),
+    );
+
+    // UTF-8 BOM-prefixed JSON buffer
+    const bomJson = Buffer.from('\uFEFF' + JSON.stringify({ name: 'JsonCard', description: 'ok' }), 'utf8');
+    const jsonArrBuf = bomJson.buffer.slice(bomJson.byteOffset, bomJson.byteOffset + bomJson.byteLength);
+    const jsonResult = cardUtils.parseCharacterCardBuffer(jsonArrBuf);
+    assert.equal(jsonResult.format, 'json');
+    assert.equal(jsonResult.data.name, 'JsonCard');
+
+    // Non-PNG / non-JSON arbitrary binary rejected cleanly
+    const garbage = Buffer.from([0x00, 0x01, 0x02, 0x03, 0xFF, 0xFE]);
+    const garbageArrBuf = garbage.buffer.slice(garbage.byteOffset, garbage.byteOffset + garbage.byteLength);
+    assert.throws(
+        () => cardUtils.parseCharacterCardBuffer(garbageArrBuf),
+        /无法识别为有效的 PNG 或 JSON 角色卡/,
+    );
+});
+
+test('character card import UI and handlers do not restrict by file extension or accept attribute', () => {
+    const workshopSrc = fs.readFileSync(path.join(rootDir, 'character/index.html'), 'utf8').replace(/\r\n/g, '\n');
+
+    const importCharBlock = extract(
+        appSrc,
+        '        const importCharacter = (event) => {',
+        '        const buildCharacterExportData = (char) =>',
+    );
+    assert.match(importCharBlock, /cardUtils\.parseCharacterCardBuffer\(buffer\)/);
+    assert.doesNotMatch(importCharBlock, /endsWith\(['"]\.png['"]\)/);
+    assert.doesNotMatch(importCharBlock, /endsWith\(['"]\.json['"]\)/);
+    assert.doesNotMatch(importCharBlock, /不支持的文件格式/);
+    assert.match(importCharBlock, /endsWith\(['"]\.jsonl['"]\)/);
+
+    const addModalBlock = extract(uiSrc, '    const AddCharacterModal = {', '    const AutoImageGenModal = {');
+    assert.match(addModalBlock, /@change="\$emit\('import-character', \$event\)"/);
+    assert.doesNotMatch(addModalBlock, /accept="\.png,\.json"/);
+    assert.match(addModalBlock, /accept="\.jsonl"/);
+
+    assert.doesNotMatch(workshopSrc, /accept="\.png,\.json,application\/json,image\/png"/);
+    const workshopImportBlock = extract(
+        workshopSrc,
+        '                const importCharacterCard = (event) => {',
+        '                // Storage Logic',
+    );
+    assert.match(workshopImportBlock, /cardUtils\.parseCharacterCardBuffer\(buffer\)/);
+    assert.doesNotMatch(workshopImportBlock, /endsWith\(['"]\.png['"]\)/);
+    assert.doesNotMatch(workshopImportBlock, /endsWith\(['"]\.json['"]\)/);
+    assert.doesNotMatch(workshopImportBlock, /只支持导入/);
+});

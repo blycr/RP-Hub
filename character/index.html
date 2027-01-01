@@ -1374,7 +1374,7 @@
                                 <polyline points="7 10 12 15 17 10" />
                                 <line x1="12" x2="12" y1="15" y2="3" />
                             </svg>
-                            <input type="file" class="hidden" accept=".png,.json,application/json,image/png"
+                            <input type="file" class="hidden"
                                 @change="importCharacterCard" />
                         </label>
                         <button @click="createNewCharacter"
@@ -2165,39 +2165,24 @@ You are carrying out a fictional character card creation and editing task. Act a
                     if (!file) return;
                     event.target.value = '';
 
-                    if (file.type === 'application/json' || file.name.toLowerCase().endsWith('.json')) {
-                        const reader = new FileReader();
-                        reader.onload = (e) => {
-                            try {
-                                applyImportedCharacter(JSON.parse(e.target.result));
-                            } catch (err) {
-                                showToast('JSON 角色卡解析失败', 'error');
-                                console.error('JSON import error:', err);
-                            }
-                        };
-                        reader.readAsText(file);
-                        return;
-                    }
-
-                    if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
-                        const reader = new FileReader();
-                        reader.onload = async (e) => {
-                            try {
-                                const buffer = e.target.result;
-                                const { data } = cardUtils.parsePngCharacterData(buffer);
+                    const reader = new FileReader();
+                    reader.onload = async (e) => {
+                        try {
+                            const buffer = e.target.result;
+                            const parsed = cardUtils.parseCharacterCardBuffer(buffer);
+                            if (parsed.format === 'png') {
                                 const blob = new Blob([buffer], { type: 'image/png' });
                                 const avatarUrl = await cardUtils.blobToDataUrl(blob);
-                                applyImportedCharacter(data, avatarUrl);
-                            } catch (err) {
-                                showToast('PNG 角色卡解析失败', 'error');
-                                console.error('PNG import error:', err);
+                                applyImportedCharacter(parsed.data, avatarUrl);
+                            } else {
+                                applyImportedCharacter(parsed.data);
                             }
-                        };
-                        reader.readAsArrayBuffer(file);
-                        return;
-                    }
-
-                    showToast('只支持导入 .json 或 .png 角色卡', 'error');
+                        } catch (err) {
+                            showToast('角色卡解析失败: ' + err.message, 'error');
+                            console.error('Character card import error:', err);
+                        }
+                    };
+                    reader.readAsArrayBuffer(file);
                 };
 
 

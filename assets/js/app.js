@@ -9108,35 +9108,26 @@ const app = createApp({
                     }
                 };
                 reader.readAsText(file);
-            } else if (file.type === 'application/json' || file.name.toLowerCase().endsWith('.json')) {
-                const reader = new FileReader();
-                reader.onload = async (e) => {
-                    try {
-                        const data = JSON.parse(e.target.result);
-                        await importCharacterData(data, null);
-                    } catch (err) {
-                        showToast('JSON解析失败: ' + err.message, 'error');
-                    }
-                };
-                reader.readAsText(file);
-            } else if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
+            } else {
                 const reader = new FileReader();
                 reader.onload = async (e) => {
                     try {
                         const buffer = e.target.result;
-                        const { data } = cardUtils.parsePngCharacterData(buffer);
-                        const blob = new Blob([buffer], { type: 'image/png' });
-                        const avatarUrl = await cardUtils.blobToDataUrl(blob);
-                        await importCharacterData(data, avatarUrl);
+                        const parsed = cardUtils.parseCharacterCardBuffer(buffer);
+                        if (parsed.format === 'png') {
+                            const blob = new Blob([buffer], { type: 'image/png' });
+                            const avatarUrl = await cardUtils.blobToDataUrl(blob);
+                            await importCharacterData(parsed.data, avatarUrl);
+                        } else {
+                            await importCharacterData(parsed.data, null);
+                        }
                     } catch (err) {
                         if (err.chunks) console.warn("Available chunks:", Object.keys(err.chunks));
                         console.error(err);
-                        showToast('PNG解析失败: ' + err.message, 'error');
+                        showToast('角色卡解析失败: ' + err.message, 'error');
                     }
                 };
                 reader.readAsArrayBuffer(file);
-            } else {
-                showToast('不支持的文件格式', 'error');
             }
         };
 

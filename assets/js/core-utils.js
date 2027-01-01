@@ -560,6 +560,17 @@ window.RPHubUtils = {
         }
     };
 
+    const PNG_SIGNATURE = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    const isPngBuffer = (buffer) => {
+        const bytes = toBytes(buffer);
+        if (bytes.byteLength < PNG_SIGNATURE.length) return false;
+        for (let i = 0; i < PNG_SIGNATURE.length; i += 1) {
+            if (bytes[i] !== PNG_SIGNATURE[i]) return false;
+        }
+        return true;
+    };
+
     const parsePngCharacterData = (buffer) => {
         const chunks = readPngChunks(buffer);
         const payload = findPngCharacterPayload(chunks);
@@ -573,6 +584,30 @@ window.RPHubUtils = {
             payload,
             data: parseCharacterPayload(payload)
         };
+    };
+
+    const parseCharacterCardBuffer = (buffer) => {
+        if (isPngBuffer(buffer)) {
+            return {
+                format: 'png',
+                ...parsePngCharacterData(buffer)
+            };
+        }
+        const text = decodeUtf8(toBytes(buffer)).replace(/^\uFEFF/, '').trim();
+        if (text) {
+            try {
+                const parsed = JSON.parse(text);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    return {
+                        format: 'json',
+                        data: parsed
+                    };
+                }
+            } catch (_) {
+                // Fall through to unified error below.
+            }
+        }
+        throw new Error('无法识别为有效的 PNG 或 JSON 角色卡');
     };
 
     const mapExportItems = (items, mapper) => (
@@ -1032,6 +1067,8 @@ window.RPHubUtils = {
         normalizeRegexScript,
         normalizeRegexModifiers,
         normalizeWorldInfoEntry,
+        isPngBuffer,
+        parseCharacterCardBuffer,
         parseImportedCharacterCard,
         parseCharacterPayload,
         parseWorldInfoKeysText,
