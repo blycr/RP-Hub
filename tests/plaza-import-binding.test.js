@@ -233,12 +233,47 @@ test('parseCharacterCardBuffer detects PNG and JSON character cards by content r
         (err) => err && typeof err.chunks === 'object' && /No character data found in PNG/.test(err.message),
     );
 
-    // UTF-8 BOM-prefixed JSON buffer
-    const bomJson = Buffer.from('\uFEFF' + JSON.stringify({ name: 'JsonCard', description: 'ok' }), 'utf8');
+    // UTF-8 BOM-prefixed JSON buffer (V1 flat card with marker field)
+    const bomJson = Buffer.from('\uFEFF' + JSON.stringify({ name: 'JsonCard', description: 'ok', first_mes: 'hi' }), 'utf8');
     const jsonArrBuf = bomJson.buffer.slice(bomJson.byteOffset, bomJson.byteOffset + bomJson.byteLength);
     const jsonResult = cardUtils.parseCharacterCardBuffer(jsonArrBuf);
     assert.equal(jsonResult.format, 'json');
     assert.equal(jsonResult.data.name, 'JsonCard');
+
+    // Accepts V2/V3 spec, Pygmalion flat format, and RP-Hub empty self-export
+    assert.equal(cardUtils.looksLikeCharacterCardData({ spec: 'chara_card_v2', data: {} }), true);
+    assert.equal(cardUtils.looksLikeCharacterCardData({ spec: 'chara_card_v3', data: {} }), true);
+    assert.equal(cardUtils.looksLikeCharacterCardData({ char_name: 'Legacy', char_persona: 'quiet' }), true);
+    const selfExport = cardUtils.buildCharacterCardData({ name: '' });
+    assert.equal(cardUtils.looksLikeCharacterCardData(selfExport), true);
+
+    // Rejects unrelated JSON (e.g. package.json / empty object)
+    for (const nonCard of [
+        { name: 'rphub', version: '1.0.0', description: 'app' },
+        {},
+    ]) {
+        const buf = Buffer.from(JSON.stringify(nonCard), 'utf8');
+        const arrBuf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+        assert.throws(
+            () => cardUtils.parseCharacterCardBuffer(arrBuf),
+            /无法识别为有效的 PNG 或 JSON 角色卡/,
+        );
+    }
+
+    // Rejects PNG carrying ComfyUI-style workflow JSON in tEXt chunk (preserves err.chunks)
+    const comfyJson = JSON.stringify({
+        '1': { class_type: 'KSampler', inputs: { seed: 42, steps: 20, cfg: 7, sampler_name: 'euler' } },
+    });
+    const comfyPng = Buffer.concat([
+        pngSig,
+        makeChunk('tEXt', Buffer.from(`prompt\0${comfyJson}`, 'utf8')),
+        makeChunk('IEND', Buffer.alloc(0)),
+    ]);
+    const comfyArrBuf = comfyPng.buffer.slice(comfyPng.byteOffset, comfyPng.byteOffset + comfyPng.byteLength);
+    assert.throws(
+        () => cardUtils.parseCharacterCardBuffer(comfyArrBuf),
+        (err) => err && typeof err.chunks === 'object' && /PNG 中未包含有效的角色卡数据/.test(err.message),
+    );
 
     // Non-PNG / non-JSON arbitrary binary rejected cleanly
     const garbage = Buffer.from([0x00, 0x01, 0x02, 0x03, 0xFF, 0xFE]);

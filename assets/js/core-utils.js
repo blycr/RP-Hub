@@ -586,18 +586,70 @@ window.RPHubUtils = {
         };
     };
 
+    const CHARACTER_CARD_MARKER_KEYS = [
+        'first_mes',
+        'char_greeting',
+        'char_persona',
+        'personality',
+        'mes_example',
+        'example_dialogue',
+        'scenario',
+        'world_scenario',
+        'character_book',
+        'alternate_greetings',
+        'system_prompt',
+        'creator_notes',
+        'creatorcomment',
+        'creator_comment',
+        'uiTemplates',
+        'ui_templates'
+    ];
+    const CHARACTER_CARD_EXTENSION_KEYS = [
+        'rp_hub_watermark',
+        'regex_scripts',
+        'rp_hub_ui_templates',
+        'ui_templates'
+    ];
+
+    const looksLikeCharacterCardData = (rawData) => {
+        if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) return false;
+        if (typeof rawData.spec === 'string' && rawData.spec.trim().toLowerCase().startsWith('chara_card_')) {
+            return true;
+        }
+        const targets = [rawData];
+        if (rawData.data && typeof rawData.data === 'object' && !Array.isArray(rawData.data)) {
+            targets.push(rawData.data);
+        }
+        for (const target of targets) {
+            for (const key of CHARACTER_CARD_MARKER_KEYS) {
+                if (Object.prototype.hasOwnProperty.call(target, key)) return true;
+            }
+            const extensions = target.extensions;
+            if (extensions && typeof extensions === 'object' && !Array.isArray(extensions)) {
+                for (const key of CHARACTER_CARD_EXTENSION_KEYS) {
+                    if (Object.prototype.hasOwnProperty.call(extensions, key)) return true;
+                }
+            }
+        }
+        return false;
+    };
+
     const parseCharacterCardBuffer = (buffer) => {
         if (isPngBuffer(buffer)) {
+            const parsed = parsePngCharacterData(buffer);
+            if (!looksLikeCharacterCardData(parsed.data)) {
+                throw Object.assign(new Error('PNG 中未包含有效的角色卡数据'), { chunks: parsed.chunks });
+            }
             return {
                 format: 'png',
-                ...parsePngCharacterData(buffer)
+                ...parsed
             };
         }
         const text = decodeUtf8(toBytes(buffer)).replace(/^\uFEFF/, '').trim();
         if (text) {
             try {
                 const parsed = JSON.parse(text);
-                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                if (looksLikeCharacterCardData(parsed)) {
                     return {
                         format: 'json',
                         data: parsed
@@ -1068,6 +1120,7 @@ window.RPHubUtils = {
         normalizeRegexModifiers,
         normalizeWorldInfoEntry,
         isPngBuffer,
+        looksLikeCharacterCardData,
         parseCharacterCardBuffer,
         parseImportedCharacterCard,
         parseCharacterPayload,
