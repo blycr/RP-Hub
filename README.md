@@ -99,7 +99,6 @@ RP-Hub/
 │   └── check-static.mjs              # 校验无外部关键 CDN / document.write / 不稳定缓存参数
 ├── tests/                            # 契约、兼容性、UI 模板、性能预算与移动端测试
 ├── gateway/                          # 独立可选的受控 Cloudflare Worker 源码（主站不加载）
-├── presence-server/                  # 上游可选更新检查服务（主站默认关闭，不参与构建）
 ├── tailwind.config.cjs
 ├── package.json
 ├── CHANGELOG.md
@@ -113,7 +112,6 @@ RP-Hub/
 ## 可选独立组件
 
 - **`gateway/`**：独立的受控模型请求 Cloudflare Worker 源码，主页面默认不加载也不自动路由，详见 [`gateway/README.md`](./gateway/README.md)。
-- **`presence-server/`**：上游自带的可选版本检查服务（不存储聊天或密钥），详见 [`presence-server/README.md`](./presence-server/README.md)。
 
 ## 许可协议
 

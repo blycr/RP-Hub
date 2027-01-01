@@ -93,7 +93,6 @@ RP-Hub/
 │   └── check-static.mjs              # Enforces static delivery contract
 ├── tests/                            # Behavioral, compatibility, UI reset, budget, and mobile tests
 ├── gateway/                          # Optional standalone Cloudflare Worker (not loaded by site)
-├── presence-server/                  # Optional upstream update-check server (disabled by default)
 ├── tailwind.config.cjs
 ├── package.json
 ├── CHANGELOG.md
@@ -105,7 +104,6 @@ RP-Hub/
 ## Optional Standalone Components
 
 - **`gateway/`**: Optional controlled Cloudflare Worker source for relaying model API calls (not loaded by the static site). See [`gateway/README.md`](./gateway/README.md).
-- **`presence-server/`**: Optional upstream version-check server (stores no chats or keys). See [`presence-server/README.md`](./presence-server/README.md).
 
 ## License
 

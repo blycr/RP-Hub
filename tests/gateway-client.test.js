@@ -39,7 +39,7 @@ test('routes only selected HTTPS model origins and preserves provider authorizat
         return new Response('{"data":[]}', { headers: { 'Content-Type': 'application/json' } });
     });
     const status = client.configureGateway({
-        url: 'https://rphub-gateway-preview.qixmz.workers.dev/proxy',
+        url: 'https://rphub-gateway-preview.example.workers.dev/proxy',
         token, providerOrigins: 'https://api.example.com',
     });
     assert.equal(status.enabled, true);
@@ -47,7 +47,7 @@ test('routes only selected HTTPS model origins and preserves provider authorizat
     assert.equal(session.size, 1);
     await client.requestJson({ url: 'https://api.example.com/v1/embeddings', apiKey: 'provider-key', body: { input: 'x' } });
     await client.requestJson({ url: 'https://direct.example.com/v1/models', apiKey: 'other-key' });
-    assert.equal(requests[0].url, 'https://rphub-gateway-preview.qixmz.workers.dev/proxy');
+    assert.equal(requests[0].url, 'https://rphub-gateway-preview.example.workers.dev/proxy');
     assert.equal(requests[0].init.headers.get('X-RPHub-Target'), 'https://api.example.com/v1/embeddings');
     assert.equal(requests[0].init.headers.get('X-RPHub-Gateway-Token'), token);
     assert.equal(requests[0].init.headers.get('Authorization'), 'Bearer provider-key');
