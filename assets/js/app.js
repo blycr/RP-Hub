@@ -754,9 +754,12 @@ const app = createApp({
         const getApiProviderByUrl = (url) => {
             const currentUrl = normalizeApiProviderUrl(url).toLowerCase();
             if (!currentUrl) return undefined;
-            return allApiProviderOptions.value.find(provider => (
+            const exactMatch = allApiProviderOptions.value.find(provider => (
                 normalizeApiProviderUrl(provider.apiUrl).toLowerCase() === currentUrl
             ));
+            if (exactMatch) return exactMatch;
+            if (currentUrl === 'https://sta1n.ai/v1') return getApiProviderById('sta1n');
+            return undefined;
         };
         const getProviderDisplayName = (providerId) => (
             getApiProviderById(providerId)?.name || providerId || '未配置供应商'
@@ -887,12 +890,12 @@ const app = createApp({
             return true;
         };
 
-        // Upstream 2.0.6 moved the built-in provider to sta1n.ai. Both hosts serve
-        // the same New API backend on the same keys, so a saved custom provider
-        // that still points at the retired host can be moved without breaking it.
-        // Only the exact retired origin is rewritten; any other URL a user typed is
+        // Upstream 1a51cdb moved the built-in provider back to cdn.sta1n.cn. Both hosts
+        // serve the same New API backend on the same keys, so a saved custom provider
+        // that still points at the former host can be moved without breaking it.
+        // Only the exact former origin is rewritten; any other URL a user typed is
         // left alone, and the provider id (which owns the API key) never changes.
-        const LEGACY_API_ORIGINS = Object.freeze(['https://cdn.sta1n.cn']);
+        const LEGACY_API_ORIGINS = Object.freeze(['https://sta1n.ai']);
         const migrateLegacyApiOrigins = () => {
             const providers = Array.isArray(settings.customApiProviders)
                 ? settings.customApiProviders
@@ -905,7 +908,7 @@ const app = createApp({
                 let parsed;
                 try { parsed = new URL(raw); } catch (_) { return; }
                 if (!LEGACY_API_ORIGINS.includes(parsed.origin)) return;
-                parsed.hostname = 'sta1n.ai';
+                parsed.hostname = 'cdn.sta1n.cn';
                 provider.apiUrl = parsed.toString().replace(/\/$/, '');
                 changed = true;
             });
@@ -916,7 +919,7 @@ const app = createApp({
                 try {
                     const parsed = new URL(legacyApiUrl);
                     if (LEGACY_API_ORIGINS.includes(parsed.origin)) {
-                        parsed.hostname = 'sta1n.ai';
+                        parsed.hostname = 'cdn.sta1n.cn';
                         settings.apiUrl = parsed.toString().replace(/\/$/, '');
                         changed = true;
                     }

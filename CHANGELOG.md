@@ -6,6 +6,18 @@
 
 ---
 
+## [2.0.7-custom.6] - 2027-01-02
+
+### 概述（Overview）
+跟进上游 `STA1N156/RP-Hub` 提交 `1a51cdb`，将内置 `STA1N API` 默认地址与「获取API」链接切回 `https://cdn.sta1n.cn`，并保留对旧 `https://sta1n.ai` 配置的一次性无损迁移与识别兼容。
+
+### 改进（Improved）
+- 将 `assets/js/core-utils.js` 中 `defaultApiConfig.apiUrl` 与内置 `sta1n` 供应商地址切回 `https://cdn.sta1n.cn/v1`，将 `index.html` 中「获取API」链接切回 `https://cdn.sta1n.cn/keys`。
+- 将 `assets/js/app.js` 的 `LEGACY_API_ORIGINS` 与 `migrateLegacyApiOrigins()` 调整为 `https://sta1n.ai` → `https://cdn.sta1n.cn` 一次性幂等迁移（仅重写精确 origin，不修改供应商 ID 与密钥映射），并在 `getApiProviderByUrl()` 未精确命中时兼容识别 `https://sta1n.ai/v1` 为内置 `sta1n`。
+- 更新 `tests/upstream-compat.test.js` 覆盖迁移方向、域名防误匹配、幂等性与 `getApiProviderByUrl()` 兼容断言。
+
+---
+
 ## [2.0.7-custom.5] - 2026-12-21
 
 ### 概述（Overview）
