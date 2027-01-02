@@ -329,6 +329,7 @@ test('hasClosedUiTemplateUpdateBlock and streaming stall/recovery UX wiring work
     assert.match(appSrc, /isUpdatingUiVariables/);
     assert.match(appSrc, /streamStallSeconds/);
     assert.match(appSrc, /cachedLiveContextBudget/);
-    assert.match(indexHtml, /正在同步状态面板变量/);
-    assert.match(indexHtml, /等待接口继续输出（已暂停/);
+    assert.match(indexHtml, /messageHasPendingUiTemplate\(msg\)/);
+    assert.match(indexHtml, /<ui-template-pending>/);
+    assert.match(indexHtml, /streamStallSeconds >= 3 && !isThinking && !streamingContent\.isUpdatingUiVariables[\s\S]*?active-tool-waiting/);
 });

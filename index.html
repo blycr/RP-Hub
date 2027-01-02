@@ -384,8 +384,6 @@
                                                                 </path>
                                                             </svg>
                                                             <span class="text-sm font-bold truncate">Thinking</span>
-                                                            <span v-if="index === chatHistory.length - 1 && isGenerating && isThinking && streamStallSeconds >= 3"
-                                                                class="ml-2 text-xs font-normal text-gray-400 shrink-0">等待响应 {{ streamStallSeconds }}s…</span>
                                                         </div>
                                                         <svg class="w-3.5 h-3.5 ml-2 opacity-60 chevron" fill="none"
                                                             stroke="currentColor" viewBox="0 0 24 24">
@@ -479,7 +477,7 @@
                                                     class="w-full ui-template-render" @click="handleUiTemplateClick"
                                                     v-html="replaceUserNamePlaceholderInHtml(html)"></div>
                                             </div>
-                                            <div v-if="msg.role === 'assistant' && uiTemplateUpdateStatus.state === 'running' && uiTemplateUpdateStatus.targetMessageId === msg.id && activeUiTemplates.some(t => t.placement === 'top')"
+                                            <div v-if="msg.role === 'assistant' && messageHasPendingUiTemplate(msg) && activeUiTemplates.some(t => t.placement === 'top')"
                                                 class="ui-template-message-block ui-template-message-block-top">
                                                 <ui-template-pending></ui-template-pending>
                                             </div>
@@ -500,12 +498,14 @@
                                                             class="text-[16px] font-bold tracking-wider text-blue-600/80">正在构建
                                                             UI 界面</span>
                                                     </div>
-                                                    <div v-else-if="streamingContent.isUpdatingUiVariables || (streamStallSeconds >= 3 && !isThinking)"
-                                                        class="mt-2 inline-flex items-center gap-2 rounded-lg border border-gray-200/70 bg-white/75 px-3 py-1.5 text-xs text-gray-500">
-                                                        <span class="ui-build-dots scale-75" aria-hidden="true"><i></i><i></i><i></i></span>
-                                                        <span>{{ streamingContent.isUpdatingUiVariables
-                                                            ? (streamStallSeconds >= 3 ? `正在同步状态面板变量（等待接口响应 ${streamStallSeconds}s）…` : '正在同步状态面板变量…')
-                                                            : `等待接口继续输出（已暂停 ${streamStallSeconds}s）…` }}</span>
+                                                    <div v-else-if="streamStallSeconds >= 3 && !isThinking && !streamingContent.isUpdatingUiVariables"
+                                                        class="active-tool-waiting">
+                                                        <div class="typing-indicator">
+                                                            <span></span><span></span><span></span>
+                                                        </div>
+                                                        <generation-timer :wait-time="currentWaitTime"
+                                                            :estimated-time="estimatedGenerationTime"
+                                                            :remote="false"></generation-timer>
                                                     </div>
                                                 </template>
                                                 <template v-else>
@@ -523,7 +523,7 @@
                                                     class="w-full ui-template-render" @click="handleUiTemplateClick"
                                                     v-html="replaceUserNamePlaceholderInHtml(html)"></div>
                                             </div>
-                                            <div v-if="msg.role === 'assistant' && msg.uiTemplateAnalysisFailure && settings.uiTemplateEnabled && activeUiTemplates.length && !(uiTemplateUpdateStatus.state === 'running' && uiTemplateUpdateStatus.targetMessageId === msg.id)"
+                                            <div v-if="msg.role === 'assistant' && msg.uiTemplateAnalysisFailure && settings.uiTemplateEnabled && activeUiTemplates.length && !messageHasPendingUiTemplate(msg)"
                                                 class="mx-3 mb-2 mt-1 flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-xs text-amber-800">
                                                 <span class="truncate" :title="msg.uiTemplateAnalysisFailure.summary">本轮变量更新未完成（已保留上轮面板）</span>
                                                 <button type="button"
@@ -533,7 +533,7 @@
                                                     仅补算变量
                                                 </button>
                                             </div>
-                                            <div v-if="msg.role === 'assistant' && uiTemplateUpdateStatus.state === 'running' && uiTemplateUpdateStatus.targetMessageId === msg.id && activeUiTemplates.some(t => t.placement === 'bottom')"
+                                            <div v-if="msg.role === 'assistant' && messageHasPendingUiTemplate(msg) && activeUiTemplates.some(t => t.placement === 'bottom')"
                                                 class="ui-template-message-block ui-template-message-block-bottom">
                                                 <ui-template-pending></ui-template-pending>
                                             </div>

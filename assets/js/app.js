@@ -4514,9 +4514,11 @@ const app = createApp({
 
         const messageHasPendingUiTemplate = (msg) => (
             !!msg
-            && uiTemplateUpdateStatus.state === 'running'
-            && uiTemplateUpdateStatus.targetMessageId === msg.id
             && activeUiTemplates.value.length > 0
+            && (
+                (uiTemplateUpdateStatus.state === 'running' && uiTemplateUpdateStatus.targetMessageId === msg.id)
+                || (isGenerating.value && msg === chatHistory.value[chatHistory.value.length - 1] && streamingContent.value.isUpdatingUiVariables)
+            )
         );
 
         const messageUsesWideLayout = (msg, depth = 0) => {
@@ -9902,7 +9904,7 @@ const app = createApp({
             isBatchDeleteMode, isNavigationOpen, selectedCharacterIndices, toggleBatchDeleteMode, toggleCharacterSelection, batchDeleteCharacters,
             handleAvatarUpload, importCharacter,
             createPreset, editPreset, savePreset, deletePreset,
-            renderMarkdown, getMessageDisplayDepth, getDisplayRegexDepthKey, messageUsesWideLayout, parseCot, parseMessage, lastSelfIndex, offscreenRowHeights, closeCharacterEditor: () => showCharacterEditor.value = false,
+            renderMarkdown, getMessageDisplayDepth, getDisplayRegexDepthKey, messageUsesWideLayout, messageHasPendingUiTemplate, parseCot, parseMessage, lastSelfIndex, offscreenRowHeights, closeCharacterEditor: () => showCharacterEditor.value = false,
             openExportModal: (type) => {
                 exportType.value = type;
                 selectedExportIndices.value.clear();
