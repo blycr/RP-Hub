@@ -2279,26 +2279,72 @@ ${content}
         return typeof schema === 'string' ? schema : JSON.stringify(schema, null, 2);
     };
 
+    const extractTaggedUiTemplatePayload = (taggedText) => {
+        const closed = taggedText.match(/^<ui_template_updates\b[^>]*>([\s\S]*?)<\/ui_template_updates>/i);
+        if (closed) return closed;
+        return taggedText.trimEnd().match(/^<ui_template_updates\b[^>]*>([\s\S]*)$/i);
+    };
+
+    const findLastFencedUiTemplateMatch = (source) => {
+        const scanner = /<(cot|thinking|thought)\b[^>]*>[\s\S]*?(?:<\/\1>|$)|(^|\r?\n)[ \t]{0,3}(`{3,})[^\n`]*\s*(<ui_template_updates\b[^>]*>[\s\S]*)/gi;
+        let lastMatch = null;
+        let m;
+        while ((m = scanner.exec(source)) !== null) {
+            if (m[1]) continue;
+            const leadingNewline = m[2] || '';
+            const fenceStart = m.index + leadingNewline.length;
+            const ticks = m[3];
+            const taggedTail = m[4];
+            let payloadMatch = taggedTail.match(/^<ui_template_updates\b[^>]*>([\s\S]*?)<\/ui_template_updates>/i);
+            let fullTailLen = 0;
+            if (payloadMatch) {
+                const afterTag = taggedTail.slice(payloadMatch[0].length);
+                const closingFence = afterTag.match(new RegExp(`^\\s*${ticks}[ \\t]*(?=\\r?\\n|$)`));
+                fullTailLen = payloadMatch[0].length + (closingFence ? closingFence[0].length : 0);
+            } else {
+                const closingFenceMatch = taggedTail.match(new RegExp(`(?:\\r?\\n|^)[ \\t]{0,3}${ticks}[ \\t]*(?=\\r?\\n|$)`));
+                const innerSlice = closingFenceMatch ? taggedTail.slice(0, closingFenceMatch.index) : taggedTail;
+                payloadMatch = extractTaggedUiTemplatePayload(innerSlice);
+                if (!payloadMatch) continue;
+                fullTailLen = closingFenceMatch
+                    ? closingFenceMatch.index + closingFenceMatch[0].length
+                    : payloadMatch[0].length;
+            }
+            const fullMatchEnd = (m.index + m[0].length) - taggedTail.length + fullTailLen;
+            const result = [source.slice(fenceStart, fullMatchEnd), payloadMatch[1]];
+            result.index = fenceStart;
+            lastMatch = result;
+            scanner.lastIndex = fullMatchEnd;
+        }
+        return lastMatch;
+    };
+
     const findUiTemplateUpdateBlock = (text) => {
         const source = String(text || '');
         if (!/<ui_template_updates\b/i.test(source)) return null;
         const taggedCandidate = window.RPHubCardUtils.findLastUnprotectedMatch(
             source, /<ui_template_updates\b[^>]*>/i, { includeUiTemplateUpdates: true }
         );
-        const taggedTail = taggedCandidate ? source.slice(taggedCandidate.index).trimEnd() : '';
-        const tagged = taggedTail.match(/^<ui_template_updates\b[^>]*>([\s\S]*?)(?:<\/ui_template_updates>)?$/i);
-        if (tagged) {
-            const result = [taggedTail, tagged[1]];
-            result.index = taggedCandidate.index;
-            return result;
+        if (taggedCandidate) {
+            const tagged = extractTaggedUiTemplatePayload(source.slice(taggedCandidate.index));
+            if (tagged) {
+                const result = [tagged[0], tagged[1]];
+                result.index = taggedCandidate.index;
+                return result;
+            }
         }
-        return null;
+        return findLastFencedUiTemplateMatch(source);
     };
 
     const stripUiTemplateUpdateBlock = (text) => {
         const source = String(text || '');
         const match = findUiTemplateUpdateBlock(source);
-        return match ? source.slice(0, match.index).trimEnd() : source;
+        if (!match) return source;
+        const before = source.slice(0, match.index).trimEnd();
+        const after = source.slice(match.index + match[0].length).trim();
+        if (!after) return before;
+        if (!before) return after;
+        return `${before}\n\n${after}`;
     };
 
     const repairUiTemplateJson = (rawSource) => {

@@ -5197,7 +5197,7 @@ const app = createApp({
                             model,
                             providerId: resolvedModel.providerId,
                             temperature: 0.4,
-                            stream: false,
+                            stream: !!settings.stream,
                             messages: [
                                 {
                                     role: 'system',
@@ -6251,8 +6251,9 @@ const app = createApp({
 
                 if (assistantMessage) {
                     generatedAssistantMessageId = assistantMessage.id;
+                    const hasMainContent = Boolean(parseMessage(assistantMessage).main.trim());
                     if (!toolResponse && settings.uiTemplateEnabled && settings.uiTemplateMainModelAnalysis) {
-                        const canAutoRepair = Boolean(resolveUiTemplateAnalysisModel({ allowFallback: true }));
+                        const canAutoRepair = hasMainContent && Boolean(resolveUiTemplateAnalysisModel({ allowFallback: true }));
                         mainModelUiResult = applyMainModelUiTemplateUpdates(assistantMessage, requestModel, { silent: canAutoRepair });
                     }
 
@@ -6328,8 +6329,9 @@ const app = createApp({
                     && ((settings.uiTemplateEnabled && generatedAssistantMessageId)
                         || memorySettings.enabled);
                 const hasCompletedTurns = !activeToolContinued && needsPostGenerationTurns && chatRoundStats.value.turns > 0;
+                const hasGeneratedMainContent = Boolean(assistantMessage && parseMessage(assistantMessage).main.trim());
 
-                if (hasCompletedTurns && settings.uiTemplateEnabled && generatedAssistantMessageId) {
+                if (hasCompletedTurns && hasGeneratedMainContent && settings.uiTemplateEnabled && generatedAssistantMessageId) {
                     if (!settings.uiTemplateMainModelAnalysis) {
                         nextTick(() => {
                             updateUiTemplatesFromChat({ manual: false, targetMessageId: generatedAssistantMessageId });
