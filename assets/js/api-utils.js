@@ -212,6 +212,8 @@
                 try { payload = JSON.parse(text); } catch (_) { }
                 const httpError = new Error(extractApiErrorMessage(payload, response.status) || formatApiErrorMessage(response.status, text));
                 httpError.status = response.status;
+                httpError.param = String(payload?.error?.param || payload?.param || '');
+                httpError.rawErrorText = text;
                 throw httpError;
             }
             return await read(response, touch);
@@ -298,8 +300,8 @@
         }
     };
 
-    const streamOptionsUnsupportedUrls = new Set();
-    const getStreamOptionsEndpointKey = (rawUrl) => {
+    const unsupportedRequestFieldsByEndpoint = new Map();
+    const getEndpointRequestKey = (rawUrl) => {
         try {
             const parsed = new URL(String(rawUrl || ''));
             return `${parsed.origin}${parsed.pathname}`;
@@ -307,6 +309,7 @@
             return String(rawUrl || '');
         }
     };
+    const getUnsupportedFieldsForEndpoint = (rawUrl) => unsupportedRequestFieldsByEndpoint.get(getEndpointRequestKey(rawUrl)) || null;
 
     const requestChatCompletionOnce = async (options, attempt) => {
         const startedAt = Date.now();
@@ -483,26 +486,28 @@
             options.onBeforeRequest?.();
             const tools = [...(options.tools || []), ...(options.replyInTool && !options.requireTool ? [replyTool] : [])];
             const responsesProtocol = options.protocol === 'openai-responses';
+            const omitFields = new Set([...(options.omitFields || []), ...(getUnsupportedFieldsForEndpoint(options.url) || [])]);
+            if (options.omitStreamOptions) omitFields.add('stream_options');
             const body = responsesProtocol ? {
                 model: options.model, input: toResponsesInput(options.messages), store: false,
                 ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
-                ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
+                ...(options.reasoningEffort && !omitFields.has('reasoning_effort') ? { reasoning: { effort: options.reasoningEffort } } : {}),
                 ...(tools.length ? { tools: tools.map(toResponsesTool),
                     tool_choice: options.requireTool || (options.replyInTool && options.tools?.length) ? 'required'
                         : options.replyInTool ? { type: 'function', name: replyTool.function.name } : 'auto',
-                    parallel_tool_calls: false } : {}),
+                    ...(omitFields.has('parallel_tool_calls') ? {} : { parallel_tool_calls: false }) } : {}),
                 stream: !!options.stream
             } : {
                 model: options.model, messages: options.messages, temperature: options.temperature,
-                ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
+                ...(options.reasoningEffort && !omitFields.has('reasoning_effort') ? { reasoning_effort: options.reasoningEffort } : {}),
                 ...(tools.length ? {
                     tools,
                     tool_choice: options.requireTool || (options.replyInTool && options.tools?.length) ? 'required'
                         : options.replyInTool ? { type: 'function', function: { name: replyTool.function.name } } : 'auto',
-                    parallel_tool_calls: false
+                    ...(omitFields.has('parallel_tool_calls') ? {} : { parallel_tool_calls: false })
                 } : {}),
                 stream: !!options.stream,
-                ...(options.stream && !options.omitStreamOptions && !streamOptionsUnsupportedUrls.has(getStreamOptionsEndpointKey(options.url))
+                ...(options.stream && !omitFields.has('stream_options')
                     ? { stream_options: { include_usage: true } }
                     : {})
             };
@@ -630,23 +635,37 @@
     };
 
     const requestChatCompletion = async options => {
-        let omitStreamOptions = Boolean(options.omitStreamOptions);
-        const endpointKey = getStreamOptionsEndpointKey(options.url);
+        const omitFields = new Set(options.omitFields || []);
+        if (options.omitStreamOptions) omitFields.add('stream_options');
+        const endpointKey = getEndpointRequestKey(options.url);
         for (let attempt = 1; ; attempt++) {
-            try { return await requestChatCompletionOnce({ ...options, omitStreamOptions }, attempt); }
+            try { return await requestChatCompletionOnce({ ...options, omitFields }, attempt); }
             catch (error) {
-                const rejectedStreamOptions = Boolean(
-                    options.stream
-                    && options.protocol !== 'openai-responses'
-                    && !omitStreamOptions
-                    && !streamOptionsUnsupportedUrls.has(endpointKey)
-                    && (error?.status === 400 || error?.status === 422)
-                    && /stream_options/i.test(String(error?.message || ''))
-                );
-                if (rejectedStreamOptions && !options.signal?.aborted) {
-                    streamOptionsUnsupportedUrls.add(endpointKey);
-                    omitStreamOptions = true;
-                    continue;
+                if ((error?.status === 400 || error?.status === 422) && !options.signal?.aborted) {
+                    const errorHint = `${error?.param || ''} ${error?.message || ''} ${error?.rawErrorText || ''}`;
+                    const candidates = [];
+                    if (options.stream && options.protocol !== 'openai-responses' && /\bstream_options\b/i.test(errorHint)) {
+                        candidates.push('stream_options');
+                    }
+                    if (options.reasoningEffort && /\breasoning_effort\b/i.test(errorHint)) {
+                        candidates.push('reasoning_effort');
+                    }
+                    if (((options.tools && options.tools.length) || options.replyInTool) && /\bparallel_tool_calls\b/i.test(errorHint)) {
+                        candidates.push('parallel_tool_calls');
+                    }
+                    const newlyRejected = candidates.filter(field => !omitFields.has(field));
+                    if (newlyRejected.length) {
+                        let cached = unsupportedRequestFieldsByEndpoint.get(endpointKey);
+                        if (!cached) {
+                            cached = new Set();
+                            unsupportedRequestFieldsByEndpoint.set(endpointKey, cached);
+                        }
+                        for (const field of newlyRejected) {
+                            omitFields.add(field);
+                            cached.add(field);
+                        }
+                        continue;
+                    }
                 }
                 if (!error.retryableEmptyToolReply || attempt >= 3 || options.signal?.aborted) throw error;
             }

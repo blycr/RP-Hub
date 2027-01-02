@@ -251,3 +251,72 @@ test('handles versioned provider URLs, caches stream_options fallback, ignores s
     const novelHtml = fs.readFileSync(path.join(__dirname, '../novel/index.html'), 'utf8');
     assert.doesNotMatch(novelHtml, /stream:\s*false/);
 });
+
+test('omits messages.name on outbound chat requests and drops optional fields flagged via error.param', async () => {
+    const appSource = fs.readFileSync(path.join(__dirname, '../assets/js/app.js'), 'utf8');
+    const apiMsgStart = appSource.indexOf('const apiMessages = messages.map(');
+    const apiMsgEnd = appSource.indexOf('const prepareRequest = () =>', apiMsgStart);
+    assert.ok(apiMsgStart >= 0 && apiMsgEnd > apiMsgStart);
+    assert.doesNotMatch(appSource.slice(apiMsgStart, apiMsgEnd), /\bname\b/);
+
+    const coreSrc = fs.readFileSync(path.join(__dirname, '../assets/js/core-utils.js'), 'utf8');
+    const coreWin = { RPHubBuiltinContent: { prompts: {} } };
+    vm.runInNewContext(coreSrc, {
+        window: coreWin,
+        document: { createElement: () => ({}) },
+        localStorage: { getItem: () => null },
+        console,
+        Object,
+        Array,
+        Set,
+        Map,
+        RegExp,
+        String,
+        Number,
+        Boolean,
+        JSON,
+    });
+    const formattedParamError = coreWin.RPHubUtils.extractApiErrorMessage({
+        error: { message: 'The request contains an unsupported or invalid field', code: 'invalid_request', param: 'messages.2.name' }
+    }, 400);
+    assert.match(formattedParamError, /messages\.2\.name/);
+
+    const seenBodies = [];
+    const { client } = makeClient(async (_url, init) => {
+        const body = JSON.parse(init.body);
+        seenBodies.push(body);
+        for (const field of ['stream_options', 'reasoning_effort', 'parallel_tool_calls']) {
+            if (field in body) {
+                return new Response(JSON.stringify({
+                    error: { message: 'The request contains an unsupported or invalid field', code: 'invalid_request', param: field }
+                }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            }
+        }
+        return new Response('data: {"choices":[{"delta":{"content":"适配通过"}}]}\n\ndata: [DONE]\n\n', {
+            status: 200, headers: { 'Content-Type': 'text/event-stream' },
+        });
+    });
+
+    const tool = { type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } } };
+    const first = await client.requestChatCompletion({
+        url: 'https://strict.example/api/v1/chat/completions',
+        apiKey: 'key', model: 'strict-model', stream: true, reasoningEffort: 'medium', tools: [tool],
+        messages: [{ role: 'user', content: 'hi' }],
+    });
+    assert.equal(first.content, '适配通过');
+    assert.equal(seenBodies.length, 4);
+    assert.equal('stream_options' in seenBodies[3], false);
+    assert.equal('reasoning_effort' in seenBodies[3], false);
+    assert.equal('parallel_tool_calls' in seenBodies[3], false);
+
+    const second = await client.requestChatCompletion({
+        url: 'https://strict.example/api/v1/chat/completions',
+        apiKey: 'key', model: 'strict-model', stream: true, reasoningEffort: 'medium', tools: [tool],
+        messages: [{ role: 'user', content: 'hi again' }],
+    });
+    assert.equal(second.content, '适配通过');
+    assert.equal(seenBodies.length, 5);
+    assert.equal('stream_options' in seenBodies[4], false);
+    assert.equal('reasoning_effort' in seenBodies[4], false);
+    assert.equal('parallel_tool_calls' in seenBodies[4], false);
+});

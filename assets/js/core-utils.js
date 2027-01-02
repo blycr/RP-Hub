@@ -229,10 +229,12 @@ const extractApiErrorMessage = (payload, fallbackStatus = '') => {
     const status = getApiErrorStatus(payload, fallbackStatus);
     if (typeof error === 'string') return formatApiErrorMessage(status, error);
     if (error && typeof error === 'object') {
-        return formatApiErrorMessage(
-            status,
-            error.message || error.detail || payload.message || payload.detail || error
-        );
+        const baseDetail = error.message || error.detail || payload.message || payload.detail || error;
+        const param = typeof error.param === 'string' ? error.param.trim() : '';
+        const detailText = typeof baseDetail === 'string' && param && !baseDetail.includes(param)
+            ? `${baseDetail} (${param})`
+            : baseDetail;
+        return formatApiErrorMessage(status, detailText);
     }
     if (Array.isArray(payload.choices) || Array.isArray(payload.data) || Array.isArray(payload.output)) {
         return '';

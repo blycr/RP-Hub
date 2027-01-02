@@ -6149,9 +6149,8 @@ const app = createApp({
                 // 上下文查看器的数据只给弹窗用，长对话里整理一次要上百毫秒，等请求发出后再做。
                 const contextViewerInput = { messages, budgetedEntries, triggeredEntries, postprocessedChatHistory, worldInfoSettings, getHistoryContent };
                 const inputPrompt = inputIndex >= 0 ? messages[inputIndex].content : '';
-                const apiMessages = messages.map(({ role, name, content, _sourceIndexes, tool_calls, tool_call_id, reasoning_content, reasoning, reasoning_details, extra_content }) => ({
+                const apiMessages = messages.map(({ role, content, _sourceIndexes, tool_calls, tool_call_id, reasoning_content, reasoning, reasoning_details, extra_content }) => ({
                     role,
-                    name,
                     content: buildChatMessageContent({ role, _sourceIndexes }, content),
                     ...(tool_calls ? { tool_calls } : {}),
                     ...(tool_call_id ? { tool_call_id } : {}),
