@@ -3,7 +3,7 @@
     const { extractApiErrorMessage, formatApiErrorMessage, getApiUsagePayload } = window.RPHubUtils;
     const { extractNativeReasoning, isNativeReasoningPart } = window.RPHubCardUtils;
     const buildApiEndpoint = (baseUrl, path) => {
-        const root = String(baseUrl || '').replace(/\/+$/, '');
+        const root = String(baseUrl || '').replace(/\s+/g, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
         const endpoint = String(path || '').replace(/^\/+/, '');
         if (/^https:\/\/opencode\.ai\/inference\/go(?:\/v1)?$/i.test(root)) {
             // Go's model list is native; chat and embeddings use the OpenAI subpath.
@@ -11,7 +11,10 @@
                 ? `https://opencode.ai/inference/go/v1/${endpoint}`
                 : `https://opencode.ai/inference/go/openai/v1/${endpoint}`;
         }
-        const apiRoot = /\/v1$/i.test(root) ? root : `${root}/v1`;
+        const strippedRoot = root.replace(/\/(?:chat\/completions|responses|embeddings|models)$/i, '');
+        const apiRoot = /\/v\d+(?:(?:alpha|beta)\d*)?(?:\/openai)?$/i.test(strippedRoot)
+            ? strippedRoot
+            : `${strippedRoot}/v1`;
         return `${apiRoot}/${endpoint}`;
     };
 
@@ -207,7 +210,9 @@
                 options.onErrorResponse?.(text);
                 let payload;
                 try { payload = JSON.parse(text); } catch (_) { }
-                throw new Error(extractApiErrorMessage(payload, response.status) || formatApiErrorMessage(response.status, text));
+                const httpError = new Error(extractApiErrorMessage(payload, response.status) || formatApiErrorMessage(response.status, text));
+                httpError.status = response.status;
+                throw httpError;
             }
             return await read(response, touch);
         } catch (error) {
@@ -290,6 +295,16 @@
                 return { choices: [{ delta: {}, finish_reason: 'stop' }],
                     usage: responseUsage(data.response?.usage || data.usage) };
             default: return null;
+        }
+    };
+
+    const streamOptionsUnsupportedUrls = new Set();
+    const getStreamOptionsEndpointKey = (rawUrl) => {
+        try {
+            const parsed = new URL(String(rawUrl || ''));
+            return `${parsed.origin}${parsed.pathname}`;
+        } catch (_) {
+            return String(rawUrl || '');
         }
     };
 
@@ -487,7 +502,9 @@
                     parallel_tool_calls: false
                 } : {}),
                 stream: !!options.stream,
-                ...(options.stream ? { stream_options: { include_usage: true } } : {})
+                ...(options.stream && !options.omitStreamOptions && !streamOptionsUnsupportedUrls.has(getStreamOptionsEndpointKey(options.url))
+                    ? { stream_options: { include_usage: true } }
+                    : {})
             };
             return await withApiResponse({ ...options, onErrorResponse: text => {
                 if (logResponse) rawResponse = text;
@@ -613,9 +630,24 @@
     };
 
     const requestChatCompletion = async options => {
+        let omitStreamOptions = Boolean(options.omitStreamOptions);
+        const endpointKey = getStreamOptionsEndpointKey(options.url);
         for (let attempt = 1; ; attempt++) {
-            try { return await requestChatCompletionOnce(options, attempt); }
+            try { return await requestChatCompletionOnce({ ...options, omitStreamOptions }, attempt); }
             catch (error) {
+                const rejectedStreamOptions = Boolean(
+                    options.stream
+                    && options.protocol !== 'openai-responses'
+                    && !omitStreamOptions
+                    && !streamOptionsUnsupportedUrls.has(endpointKey)
+                    && (error?.status === 400 || error?.status === 422)
+                    && /stream_options/i.test(String(error?.message || ''))
+                );
+                if (rejectedStreamOptions && !options.signal?.aborted) {
+                    streamOptionsUnsupportedUrls.add(endpointKey);
+                    omitStreamOptions = true;
+                    continue;
+                }
                 if (!error.retryableEmptyToolReply || attempt >= 3 || options.signal?.aborted) throw error;
             }
         }

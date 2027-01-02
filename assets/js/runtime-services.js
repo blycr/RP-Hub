@@ -480,6 +480,7 @@
         };
 
         let saveQueue = Promise.resolve();
+        const unsupportedQuotaRoots = new Set();
         const persistUsageRecord = (record) => {
             if (typeof saveUsageRecord === 'function') return saveUsageRecord(record);
             const snapshot = typeof cloneForStorage === 'function' ? cloneForStorage(tokenUsageHistory.value) : tokenUsageHistory.value;
@@ -494,15 +495,29 @@
             console.error('Token usage history save failed:', error));
         const fetchLatestQuota = async (record, apiKey) => {
             try {
+                const apiRoot = String(record.apiUrl || '').replace(/\s+/g, '').replace(/\/+$/, '')
+                    .replace(/\/(?:chat\/completions|responses|embeddings|models)$/i, '')
+                    .replace(/\/v\d+(?:(?:alpha|beta)\d*)?(?:\/openai)?$/i, '');
+                if (!apiRoot || unsupportedQuotaRoots.has(apiRoot)) return;
                 const getLogKey = log => String(log?.request_id || [log?.created_at, log?.model_name, log?.prompt_tokens, log?.completion_tokens].join('|'));
                 for (const delay of [500, 5000]) {
+                    if (unsupportedQuotaRoots.has(apiRoot)) return;
                     await new Promise(resolve => setTimeout(resolve, delay));
-                    const apiRoot = record.apiUrl.replace(/\/+$/, '').replace(/\/v1$/i, '');
                     const response = await fetch(`${apiRoot}/api/log/token`, {
                         headers: { Authorization: `Bearer ${apiKey}` }
                     });
+                    if (response.status === 404 || response.status === 405 || response.status === 501) {
+                        unsupportedQuotaRoots.add(apiRoot);
+                        return;
+                    }
                     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    const payload = await response.json();
+                    let payload;
+                    try {
+                        payload = await response.json();
+                    } catch (_) {
+                        unsupportedQuotaRoots.add(apiRoot);
+                        return;
+                    }
                     const logs = Array.isArray(payload?.data) ? payload.data : (payload?.data?.items || []);
                     const claimedLogs = new Set(tokenUsageHistory.value.map(item => item.usageLogKey).filter(Boolean));
                     const log = logs.filter(item => !claimedLogs.has(getLogKey(item))

@@ -234,6 +234,9 @@ const extractApiErrorMessage = (payload, fallbackStatus = '') => {
             error.message || error.detail || payload.message || payload.detail || error
         );
     }
+    if (Array.isArray(payload.choices) || Array.isArray(payload.data) || Array.isArray(payload.output)) {
+        return '';
+    }
     const detail = payload.message || payload.detail;
     return detail ? formatApiErrorMessage(status, detail) : '';
 };

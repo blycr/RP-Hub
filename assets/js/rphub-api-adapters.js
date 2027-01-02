@@ -26,8 +26,11 @@
     const buildOpenAIUrl = (baseUrl, endpoint) => {
         const normalizedBase = normalizeBaseUrl(baseUrl);
         if (!normalizedBase) throw new Error('API 地址不能为空');
-        const bareBase = normalizedBase.replace(/[?#].*$/, '').replace(/\/+$/, '');
-        const versionedBase = bareBase.endsWith('/v1') ? bareBase : `${bareBase}/v1`;
+        const bareBase = normalizedBase.replace(/[?#].*$/, '').replace(/\/+$/, '')
+            .replace(/\/(?:chat\/completions|responses|embeddings|models)$/i, '');
+        const versionedBase = /\/v\d+(?:(?:alpha|beta)\d*)?(?:\/openai)?$/i.test(bareBase)
+            ? bareBase
+            : `${bareBase}/v1`;
         return `${versionedBase}/${String(endpoint || '').replace(/^\/+/, '')}`;
     };
 
@@ -60,6 +63,9 @@
         if (typeof error === 'string') return error;
         if (error && typeof error === 'object') {
             return String(error.message || error.detail || error.type || 'API 请求失败');
+        }
+        if (Array.isArray(payload.choices) || Array.isArray(payload.data) || Array.isArray(payload.output)) {
+            return '';
         }
         return String(payload.message || payload.detail || '');
     };
@@ -272,8 +278,8 @@
     const parseModelList = (payload) => {
         const error = extractErrorMessage(payload);
         if (error) throw new Error(error);
-        return (Array.isArray(payload?.data) ? payload.data : [])
-            .filter(model => model && typeof model.id === 'string');
+        const list = Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : []);
+        return list.filter(model => model && typeof model.id === 'string');
     };
 
     const buildEmbeddingRequest = ({ baseUrl, apiKey, model, inputs, signal }) => {

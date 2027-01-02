@@ -184,3 +184,70 @@ test('recovers JSON completion or upstream errors mislabeled as text/event-strea
     assert.ok(summaryStart >= 0 && summaryEnd > summaryStart);
     assert.match(appSource.slice(summaryStart, summaryEnd), /stream:\s*!!settings\.stream,/);
 });
+
+test('handles versioned provider URLs, caches stream_options fallback, ignores success wrapper message, and streams novel comments', async () => {
+    const requests = [];
+    const { client, utils } = makeClient(async (_url, init) => {
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        if (body.stream_options) {
+            return new Response(JSON.stringify({ error: { message: 'Unknown parameter: stream_options' } }), {
+                status: 400, headers: { 'Content-Type': 'application/json' },
+            });
+        }
+        return new Response('data: {"choices":[{"delta":{"content":"兼容成功"}}]}\n\ndata: [DONE]\n\n', {
+            status: 200, headers: { 'Content-Type': 'text/event-stream' },
+        });
+    });
+
+    assert.equal(utils.buildApiEndpoint('https://open.bigmodel.cn/api/paas/v4', 'chat/completions'), 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+    assert.equal(utils.buildApiEndpoint('https://ark.cn-beijing.volces.com/api/v3', 'chat/completions'), 'https://ark.cn-beijing.volces.com/api/v3/chat/completions');
+    assert.equal(utils.buildApiEndpoint('https://generativelanguage.googleapis.com/v1beta/openai', 'chat/completions'), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+    assert.equal(utils.buildApiEndpoint('https://api.example.com/v1/chat/completions', 'models'), 'https://api.example.com/v1/models');
+    assert.equal(utils.buildApiEndpoint('https://opencode.ai/inference/go', 'models'), 'https://opencode.ai/inference/go/v1/models');
+    assert.equal(utils.buildApiEndpoint('https://api.example.com', 'models'), 'https://api.example.com/v1/models');
+
+    const first = await client.requestChatCompletion({
+        url: 'https://compat.example/v1/chat/completions',
+        apiKey: 'key', model: 'glm-test', stream: true,
+        messages: [{ role: 'user', content: 'hi' }],
+    });
+    assert.equal(first.content, '兼容成功');
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0].stream_options, { include_usage: true });
+    assert.equal('stream_options' in requests[1], false);
+
+    const second = await client.requestChatCompletion({
+        url: 'https://compat.example/v1/chat/completions',
+        apiKey: 'key', model: 'glm-test', stream: true,
+        messages: [{ role: 'user', content: 'hi again' }],
+    });
+    assert.equal(second.content, '兼容成功');
+    assert.equal(requests.length, 3);
+    assert.equal('stream_options' in requests[2], false);
+
+    const coreSrc = fs.readFileSync(path.join(__dirname, '../assets/js/core-utils.js'), 'utf8');
+    const coreWin = { RPHubBuiltinContent: { prompts: {} } };
+    vm.runInNewContext(coreSrc, {
+        window: coreWin,
+        document: { createElement: () => ({}) },
+        localStorage: { getItem: () => null },
+        console,
+        Object,
+        Array,
+        Set,
+        Map,
+        RegExp,
+        String,
+        Number,
+        Boolean,
+        JSON,
+    });
+    assert.equal(coreWin.RPHubUtils.extractApiErrorMessage({ choices: [{ message: { content: 'ok' } }], message: 'success' }), '');
+    assert.equal(coreWin.RPHubUtils.extractApiErrorMessage({ data: [{ id: 'm1' }], message: 'ok' }), '');
+    assert.match(coreWin.RPHubUtils.extractApiErrorMessage({ error: { message: 'bad' } }), /bad/);
+    assert.match(coreWin.RPHubUtils.extractApiErrorMessage({ message: 'Invalid token' }), /Invalid token/);
+
+    const novelHtml = fs.readFileSync(path.join(__dirname, '../novel/index.html'), 'utf8');
+    assert.doesNotMatch(novelHtml, /stream:\s*false/);
+});
