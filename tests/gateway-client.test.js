@@ -285,11 +285,13 @@ test('omits messages.name on outbound chat requests and drops optional fields fl
     const { client } = makeClient(async (_url, init) => {
         const body = JSON.parse(init.body);
         seenBodies.push(body);
-        for (const field of ['stream_options', 'reasoning_effort', 'parallel_tool_calls']) {
-            if (field in body) {
-                return new Response(JSON.stringify({
-                    error: { message: 'The request contains an unsupported or invalid field', code: 'invalid_request', param: field }
-                }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        if (body.model !== 'other-model') {
+            for (const field of ['stream_options', 'reasoning_effort', 'parallel_tool_calls']) {
+                if (field in body) {
+                    return new Response(JSON.stringify({
+                        error: { message: 'The request contains an unsupported or invalid field', code: 'invalid_request', param: field }
+                    }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+                }
             }
         }
         return new Response('data: {"choices":[{"delta":{"content":"适配通过"}}]}\n\ndata: [DONE]\n\n', {
@@ -319,4 +321,16 @@ test('omits messages.name on outbound chat requests and drops optional fields fl
     assert.equal('stream_options' in seenBodies[4], false);
     assert.equal('reasoning_effort' in seenBodies[4], false);
     assert.equal('parallel_tool_calls' in seenBodies[4], false);
+
+    // Same URL with a different model must keep optional fields intact
+    const third = await client.requestChatCompletion({
+        url: 'https://strict.example/api/v1/chat/completions',
+        apiKey: 'key', model: 'other-model', stream: true, reasoningEffort: 'medium', tools: [tool],
+        messages: [{ role: 'user', content: 'different model' }],
+    });
+    assert.equal(third.content, '适配通过');
+    assert.equal(seenBodies.length, 6);
+    assert.deepEqual(seenBodies[5].stream_options, { include_usage: true });
+    assert.equal(seenBodies[5].reasoning_effort, 'medium');
+    assert.equal(seenBodies[5].parallel_tool_calls, false);
 });

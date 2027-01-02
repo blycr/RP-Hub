@@ -301,15 +301,18 @@
     };
 
     const unsupportedRequestFieldsByEndpoint = new Map();
-    const getEndpointRequestKey = (rawUrl) => {
+    const getEndpointRequestKey = (rawUrl, model = '') => {
+        const modelKey = String(model || '').trim();
         try {
             const parsed = new URL(String(rawUrl || ''));
-            return `${parsed.origin}${parsed.pathname}`;
+            return `${parsed.origin}${parsed.pathname}::${modelKey}`;
         } catch (_) {
-            return String(rawUrl || '');
+            return `${String(rawUrl || '')}::${modelKey}`;
         }
     };
-    const getUnsupportedFieldsForEndpoint = (rawUrl) => unsupportedRequestFieldsByEndpoint.get(getEndpointRequestKey(rawUrl)) || null;
+    const getUnsupportedFieldsForEndpoint = (rawUrl, model = '') => (
+        unsupportedRequestFieldsByEndpoint.get(getEndpointRequestKey(rawUrl, model)) || null
+    );
 
     const requestChatCompletionOnce = async (options, attempt) => {
         const startedAt = Date.now();
@@ -486,7 +489,10 @@
             options.onBeforeRequest?.();
             const tools = [...(options.tools || []), ...(options.replyInTool && !options.requireTool ? [replyTool] : [])];
             const responsesProtocol = options.protocol === 'openai-responses';
-            const omitFields = new Set([...(options.omitFields || []), ...(getUnsupportedFieldsForEndpoint(options.url) || [])]);
+            const omitFields = new Set([
+                ...(options.omitFields || []),
+                ...(getUnsupportedFieldsForEndpoint(options.url, options.model) || [])
+            ]);
             if (options.omitStreamOptions) omitFields.add('stream_options');
             const body = responsesProtocol ? {
                 model: options.model, input: toResponsesInput(options.messages), store: false,
@@ -637,7 +643,7 @@
     const requestChatCompletion = async options => {
         const omitFields = new Set(options.omitFields || []);
         if (options.omitStreamOptions) omitFields.add('stream_options');
-        const endpointKey = getEndpointRequestKey(options.url);
+        const endpointKey = getEndpointRequestKey(options.url, options.model);
         for (let attempt = 1; ; attempt++) {
             try { return await requestChatCompletionOnce({ ...options, omitFields }, attempt); }
             catch (error) {
