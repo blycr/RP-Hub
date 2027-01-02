@@ -507,6 +507,9 @@
                 let buffer = '';
                 let eventLines = [];
                 let done = false;
+                let sawSseData = false;
+                let nonSseChunks = '';
+                const MAX_NON_SSE_FALLBACK = 65536;
                 let flushPromise = Promise.resolve();
                 const flush = () => {
                     if (!result.isStream || (!pendingContent && !pendingReasoning && !toolsChanged)) return;
@@ -531,16 +534,21 @@
                 };
                 const readLine = line => {
                     if (done) return;
-                    if (!line.trim()) dispatch();
-                    else if (line.startsWith('data:')) {
+                    const normalizedLine = line.replace(/^\uFEFF/, '');
+                    if (!normalizedLine.trim()) dispatch();
+                    else if (normalizedLine.startsWith('data:')) {
+                        sawSseData = true;
                         // 部分兼容接口省略事件间空行，但多行 JSON 仍需等它完整。
                         let complete = eventLines.join('\n').trim() === '[DONE]';
                         try { JSON.parse(eventLines.join('\n')); complete = true; } catch (_) { }
                         if (complete) dispatch();
-                        if (!done) eventLines.push(line.slice(5).replace(/^ /, ''));
+                        if (!done) eventLines.push(normalizedLine.slice(5).replace(/^ /, ''));
                     }
                 };
                 const feed = text => {
+                    if (!sawSseData && nonSseChunks.length < MAX_NON_SSE_FALLBACK && text) {
+                        nonSseChunks += text.slice(0, MAX_NON_SSE_FALLBACK - nonSseChunks.length);
+                    }
                     buffer += text;
                     const lines = buffer.split(/\r\n|\n|\r(?!$)/);
                     buffer = lines.pop();
@@ -561,6 +569,21 @@
                     } else feed(rawText);
                     // 兼容缺失最后换行的完整 JSON；损坏 JSON 必须报错，不能伪装成功。
                     if (!done) { readLine(buffer.replace(/\r$/, '')); dispatch(); }
+                    if (!receivedPayload && !sawSseData) {
+                        const fallbackText = nonSseChunks.replace(/^\uFEFF/, '').trim();
+                        if (/^[\[{]/.test(fallbackText)) {
+                            let parsedFallback = null;
+                            try { parsedFallback = parsePayload(fallbackText, response.status); }
+                            catch (error) {
+                                // JSON 合法且包含服务端 error 字段时透出真实报错，非 JSON 仍归为无效响应。
+                                if (!(error instanceof SyntaxError)) throw error;
+                            }
+                            if (parsedFallback) {
+                                if (logResponse) rawResponse = fallbackText;
+                                accept(parsedFallback);
+                            }
+                        }
+                    }
                     if (!receivedPayload) throw new Error('API 未返回有效的模型响应');
                     return finish();
                 } finally {

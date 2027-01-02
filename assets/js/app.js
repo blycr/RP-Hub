@@ -6468,7 +6468,7 @@ const app = createApp({
             getProviderApiConfig(memorySettings.classicProviderId || settings.apiProviderId);
 
             const result = await requestTrackedChatCompletion({
-                model, temperature: 0.2, stream: false, messages: requestMessages, signal
+                model, temperature: 0.2, stream: !!settings.stream, messages: requestMessages, signal
             }, 'summary');
             const summary = parseCot(result.content).main
                 .replace(/^```(?:text|markdown)?\s*/i, '')

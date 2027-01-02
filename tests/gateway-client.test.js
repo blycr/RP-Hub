@@ -136,3 +136,51 @@ test('rejects unsafe gateway configuration and unsupported proxied paths', async
     assert.throws(() => client.fetchModelApi('https://api.example.com/admin', {}), /模型端点/);
     assert.throws(() => client.fetchModelApi('https://api.example.com/v1/models?redirect=1', {}), /HTTPS 地址/);
 });
+
+test('recovers JSON completion or upstream errors mislabeled as text/event-stream and streams classic summaries', async () => {
+    const encoder = new TextEncoder();
+    const sseResponse = (chunks) => new Response(new ReadableStream({
+        start(controller) {
+            for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+            controller.close();
+        }
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+
+    let mode = 'json';
+    const { client } = makeClient(async () => {
+        if (mode === 'json') {
+            return sseResponse(['\uFEFF{"choices":[{"message":{"content":"摘要完成"}}]}']);
+        }
+        if (mode === 'error') {
+            return sseResponse(['{"error":{"message":"channel timeout"}}']);
+        }
+        return sseResponse([': keep-alive\n\ndata: [DONE]\n\n']);
+    });
+
+    const okResult = await client.requestChatCompletion({
+        url: 'https://api.example.com/v1/chat/completions',
+        apiKey: 'key', model: 'test-model', stream: true,
+        messages: [{ role: 'user', content: 'hi' }],
+    });
+    assert.equal(okResult.content, '摘要完成');
+
+    mode = 'error';
+    await assert.rejects(() => client.requestChatCompletion({
+        url: 'https://api.example.com/v1/chat/completions',
+        apiKey: 'key', model: 'test-model', stream: true,
+        messages: [{ role: 'user', content: 'hi' }],
+    }), /channel timeout/);
+
+    mode = 'empty-sse';
+    await assert.rejects(() => client.requestChatCompletion({
+        url: 'https://api.example.com/v1/chat/completions',
+        apiKey: 'key', model: 'test-model', stream: true,
+        messages: [{ role: 'user', content: 'hi' }],
+    }), /API 未返回有效的模型响应/);
+
+    const appSource = fs.readFileSync(path.join(__dirname, '../assets/js/app.js'), 'utf8');
+    const summaryStart = appSource.indexOf('const requestClassicMemoryCompletion = ');
+    const summaryEnd = appSource.indexOf('const requestClassicMemorySummary = ');
+    assert.ok(summaryStart >= 0 && summaryEnd > summaryStart);
+    assert.match(appSource.slice(summaryStart, summaryEnd), /stream:\s*!!settings\.stream,/);
+});
