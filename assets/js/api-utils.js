@@ -68,7 +68,7 @@
 
     // RP-Hub-Sync optional model gateway client v1.
     const GATEWAY_SESSION_KEY = 'rphub_gateway_v1';
-    const MODEL_ENDPOINT = /(?:^|\/)v1\/(?:models|chat\/completions|responses|embeddings)\/?$/;
+    const MODEL_ENDPOINT = /(?:^|\/)v\d+(?:(?:alpha|beta)\d*)?(?:\/openai)?\/(?:models|chat\/completions|responses|embeddings)\/?$/i;
     const exactHttpsUrl = raw => {
         const url = new URL(String(raw || ''));
         if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
@@ -653,8 +653,17 @@
                     if (options.stream && options.protocol !== 'openai-responses' && /\bstream_options\b/i.test(errorHint)) {
                         candidates.push('stream_options');
                     }
-                    if (options.reasoningEffort && /\breasoning_effort\b/i.test(errorHint)) {
-                        candidates.push('reasoning_effort');
+                    if (options.reasoningEffort) {
+                        const rawParam = String(error?.param || '').trim();
+                        const responsesReasoningRejected = options.protocol === 'openai-responses' && (
+                            /^reasoning(?:\.effort)?$/i.test(rawParam)
+                            || /\breasoning\.effort\b/i.test(errorHint)
+                            || /\bunknown\s+(?:parameter|field)\b[^\n]*\breasoning\b/i.test(errorHint)
+                            || /\bunsupported\b[^\n]*\breasoning\b/i.test(errorHint)
+                        );
+                        if (/\breasoning_effort\b/i.test(errorHint) || responsesReasoningRejected) {
+                            candidates.push('reasoning_effort');
+                        }
                     }
                     if (((options.tools && options.tools.length) || options.replyInTool) && /\bparallel_tool_calls\b/i.test(errorHint)) {
                         candidates.push('parallel_tool_calls');

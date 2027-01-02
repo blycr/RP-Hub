@@ -7,7 +7,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![DaisyUI](https://img.shields.io/badge/DaisyUI-5A0EF8?logo=daisyui&logoColor=white)](https://daisyui.com/)
 
-基于 [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub)（当前基线：上游 `2.0.7` / `639b130`）的纯前端定制站点，数据保存在浏览器本地 IndexedDB，在线地址：[https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/)。
+基于 [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub)（当前基线：上游 `2.0.7` / `1a51cdb`）的纯前端定制站点，数据保存在浏览器本地 IndexedDB，在线地址：[https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/)。
 
 > 变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 

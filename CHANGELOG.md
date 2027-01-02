@@ -6,6 +6,30 @@
 
 ---
 
+## [2.0.7-custom.7] - 2027-01-02
+
+### 概述（Overview）
+聚焦多供应商兼容稳定性、上下文探测校准准确性、角色卡/UI 模板静态离线交付与小说页安全一致性修复，全面加固非标 OpenAI 兼容接口与长对话前后端体验。
+
+### 新增（Added）
+- **本地静态化 jQuery**：将 `jquery@3.7.1` 纳入 `devDependencies` 与 `assets/vendor/jquery.min.js`，角色卡与 UI 模板隔离 `srcdoc` iframe 改由同源静态路径加载，移除公共 CDN 依赖并纳入 `check:static` / 性能预算校验。
+- **独立 `probedHardLimit` 上下文来源**：区分接口探测上限（`probed` /「接口探测」）与用户手动覆盖（`manual`），既优先采信实测上限，又支持反复点击「重测」刷新探测值而不锁死。
+
+### 改进（Improved）
+- **第三方供应商广泛兼容**：支持带版本号的 API 路径（如智谱 `/v4`、火山 `/v3`、Gemini `/v1beta/openai`）及其静态网关路由白名单；补齐裸数组模型列表与非标准错误包解析；按 `origin + pathname + model` 粒度缓存并自动降级接口拒收的 `stream_options`、`reasoning_effort` / `reasoning.effort` 与 `parallel_tool_calls` 字段。
+- **宽容角色卡导入**：按文件实际内容（PNG Stealth / `tEXt`/`iTXt`/`zTXt` 与 JSON 标记字段）识别角色卡格式，不再受限于扩展名同时拦截非角色卡普通图片/无效 JSON。
+- **流式总结与上下文 UI**：经典记忆摘要、UI 模板变量提取与小说书评统一跟随流式传输设置；聊天界面上下文预览对齐 5 轮批滞回计算；新增「上次探测」持久化摘要与「探测上限/计数」清晰文案；非 New-API 供应商的 `/api/log/token` 401/403/CORS 错误静默缓存避免重复刷屏。
+- **小说页一致化**：`novel/index.html` 改为非阻塞字体加载、`data-cfasync="false"` 标记、支持裸数组模型列表、保留已选独立供应商、自动剥离模型 `<think>`/`<thinking>`/`<cot>` 思维链标签，并用页面 Toast 替代原生 `alert()`。
+
+### 修复（Fixed）
+- **修复免计费分词探测校准静默丢弃**：扩充 `TOKEN_PROBE_SAMPLE` 使其基础估算值稳定跨过最小样本门槛（`>= 150`），并将探测上限写入独立 `probedHardLimit` 字段，确保首次校准与「重测」均可持久化并生效。
+- **修复 `novel/index.html` Markdown `v-html` 未消毒风险**：为小说正文、流式预览与书评输出接入本地 `DOMPurify.sanitize()` 清洗。
+- **修复取消工坊重复卡导入后按钮卡死**：`WORKSHOP_IMPORT_AND_PLAY` 在用户取消重复导入确认弹窗时回传 `WORKSHOP_IMPORT_RESULT` 解锁工坊按钮状态。
+- **修复流式响应伪装与 UI 模板提取边界**：兼容 `text/event-stream` 响应头包裹的整包 JSON/报错信息；扩展 `findLastFencedUiTemplateMatch` 跳过 `<think>` 标签内草稿且严格截断到 `</ui_template_updates>` 闭合处。
+- **修复出站消息兼容性**：从发送给模型的 `messages` 中剔除部分严格接口（如 Adaption Labs）拒收的 `messages[].name` 字段（仅在本地上下文查看器保留）。
+
+---
+
 ## [2.0.7-custom.6] - 2027-01-02
 
 ### 概述（Overview）

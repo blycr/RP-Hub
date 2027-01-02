@@ -306,6 +306,10 @@ test('findUiTemplateUpdateBlock extracts fenced updates, stops at closing tag, a
     assert.equal(uiUtils.findUiTemplateUpdateBlock(cotFenceMention), null);
     assert.equal(uiUtils.stripUiTemplateUpdateBlock(cotFenceMention), cotFenceMention);
 
+    const thinkFenceMention = '<think>\n```xml\n<ui_template_updates>{"day": 9}</ui_template_updates>\n```\n</think>\n正常正文。';
+    assert.equal(uiUtils.findUiTemplateUpdateBlock(thinkFenceMention), null);
+    assert.equal(uiUtils.stripUiTemplateUpdateBlock(thinkFenceMention), thinkFenceMention);
+
     // Sub-model variable update respects settings.stream and post-gen auto-repair guards against empty main text
     const updateSlice = extractSlice(appSrc, 'const updateUiTemplatesFromChat = ', 'const retryUiTemplateAnalysisForMessage = ');
     assert.match(updateSlice, /stream:\s*!!settings\.stream,/);

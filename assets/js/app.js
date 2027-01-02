@@ -1411,7 +1411,10 @@ const app = createApp({
                         throw new Error('角色卡缺少名称，请先完善角色卡');
                     }
                     const char = await importCharacterData(event.data.card, event.data.avatar, { askImageGeneration: false });
-                    if (!char) return;
+                    if (!char) {
+                        event.source.postMessage({ type: 'WORKSHOP_IMPORT_RESULT', cancelled: true }, event.origin);
+                        return;
+                    }
                     if (currentCharacter.value?.uuid !== char.uuid || currentView.value !== 'chat') {
                         throw new Error('角色卡已导入，暂时未能进入对话，请从角色卡管理中打开');
                     }
@@ -2073,13 +2076,13 @@ const app = createApp({
 
         const calibrateModelTokenEstimator = (providerId, modelId, estimatedBaseTokens, actualInputTokens, probeMode = null, lastProbedAt = null, lastProbeSummary = null) => {
             const key = buildModelBudgetKey(providerId, modelId);
-            if (!modelId || !Number.isFinite(actualInputTokens) || actualInputTokens <= 0) return;
+            if (!modelId || !Number.isFinite(actualInputTokens) || actualInputTokens <= 0) return false;
             const currentMap = settings.modelTokenCalibrations && typeof settings.modelTokenCalibrations === 'object'
                 ? settings.modelTokenCalibrations
                 : {};
             const prev = currentMap[key] || null;
             const updated = updateTokenCalibration(prev, { estimatedBaseTokens, actualInputTokens });
-            if (!updated) return;
+            if (!updated) return false;
             const nextProbedAt = Number(lastProbedAt) > 0 ? Number(lastProbedAt) : (Number(prev?.lastProbedAt) || 0);
             const nextSummary = typeof lastProbeSummary === 'string'
                 ? lastProbeSummary.trim()
@@ -2094,6 +2097,7 @@ const app = createApp({
                 }
             };
             saveData({ saveMemories: false, saveCharacters: false });
+            return true;
         };
 
         const parseContextTokenInput = (raw) => {
@@ -2177,8 +2181,22 @@ const app = createApp({
             let memoriesBaseTokens = 0;
             let recentChatBaseTokens = 0;
             const memoryActive = memorySettings.enabled && classicMemories.value.length > 0;
-            const keepFloors = Math.max(SUMMARY_KEEP_FLOORS_MIN, Number(memorySettings.summaryKeepFloors) || SUMMARY_KEEP_FLOORS_DEFAULT);
-            const rawStartIndex = memoryActive ? Math.max(0, postprocessed.length - keepFloors) : 0;
+            const effectiveKeepFloors = memoryActive
+                ? computeEffectiveSummaryKeepFloors({
+                    messages: postprocessed,
+                    configuredKeepFloors: memorySettings.summaryKeepFloors,
+                    budget: currentModelContextBudget.value,
+                    calibration: currentModelTokenCalibration.value
+                })
+                : Math.max(SUMMARY_KEEP_FLOORS_MIN, Number(memorySettings.summaryKeepFloors) || SUMMARY_KEEP_FLOORS_DEFAULT);
+            const batchedSummaryCandidates = memoryActive
+                ? computeBatchedSummaryCandidateCount({
+                    totalFloors: postprocessed.length,
+                    effectiveKeepFloors,
+                    configuredKeepFloors: memorySettings.summaryKeepFloors
+                })
+                : 0;
+            const rawStartIndex = memoryActive ? Math.max(0, batchedSummaryCandidates) : 0;
 
             if (memoryActive && rawStartIndex > 0) {
                 const memText = flattenClassicMemories(classicMemories.value)
@@ -2230,6 +2248,7 @@ const app = createApp({
 
         const getHardLimitSourceLabel = (source) => ({
             manual: '手动设置',
+            probed: '接口探测',
             metadata: '接口元数据',
             family: '模型默认',
             default: '默认估算'
@@ -2346,29 +2365,31 @@ const app = createApp({
                 if (probe.contextLimit) {
                     if (matched) matched.context_length = probe.contextLimit;
                     const hasManualHard = Boolean(settings.modelContextBudgets?.[budgetKey]?.hardLimit);
-                    if (!hasManualHard) {
-                        updateCurrentModelContextBudget({ hardLimit: probe.contextLimit });
-                        notes.push(`识别上限 ${formatContextTokenCount(probe.contextLimit)}（已应用）`);
-                    } else {
-                        notes.push(`识别上限 ${formatContextTokenCount(probe.contextLimit)}（已保留手动上限）`);
-                    }
+                    updateCurrentModelContextBudget({ probedHardLimit: probe.contextLimit });
+                    notes.push(hasManualHard
+                        ? `识别上限 ${formatContextTokenCount(probe.contextLimit)}（已保留手动上限）`
+                        : `识别上限 ${formatContextTokenCount(probe.contextLimit)}（已应用）`);
                 } else {
                     const currentBudget = currentModelContextBudget.value;
                     notes.push(`接口未返回上限（沿用${getHardLimitSourceLabel(currentBudget.hardLimitSource)} ${formatContextTokenCount(currentBudget.hardLimit)}）`);
                 }
+                let calibratedNow = false;
                 if (probe.calibratedInputTokens > 0) {
-                    notes.push(`${getProbeModeLabel(probe.probeMode)}已校准`);
-                    calibrateModelTokenEstimator(
+                    const probeLabel = getProbeModeLabel(probe.probeMode);
+                    calibratedNow = calibrateModelTokenEstimator(
                         providerId,
                         modelId,
                         probe.sampleBaseTokens,
                         probe.calibratedInputTokens,
                         probe.probeMode,
                         probedAt,
-                        notes.join('；')
+                        [...notes, `${probeLabel}已校准`].join('；')
                     );
+                    notes.push(calibratedNow ? `${probeLabel}已校准` : `${probeLabel}计数异常，沿用对话 usage 自动校准`);
                 } else {
                     notes.push('无免计费计数端点，沿用对话 usage 自动校准');
+                }
+                if (!calibratedNow) {
                     const currentMap = settings.modelTokenCalibrations && typeof settings.modelTokenCalibrations === 'object'
                         ? settings.modelTokenCalibrations
                         : {};
@@ -2386,7 +2407,7 @@ const app = createApp({
                     };
                     saveData({ saveMemories: false, saveCharacters: false });
                 }
-                showToast(`探测完成：${notes.join(' · ')}`, probe.calibratedInputTokens || probe.contextLimit ? 'success' : 'info', 4000);
+                showToast(`探测完成：${notes.join(' · ')}`, calibratedNow || probe.contextLimit ? 'success' : 'info', 4000);
             } catch (error) {
                 console.warn('[上下文探测] 失败:', error);
                 showToast('探测失败，请检查网络连接或接口配置', 'error');

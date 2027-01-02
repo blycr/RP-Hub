@@ -23,7 +23,7 @@ export function parseConfig(env) {
 export function validateTarget(raw, providerOrigins) {
     if (typeof raw !== 'string' || raw.length > 2048) throw new Error('Invalid target');
     const url = new URL(raw);
-    const endpoint = url.pathname.match(/(?:^|\/)v1\/(models|chat\/completions|responses|embeddings)\/?$/)?.[1];
+    const endpoint = url.pathname.match(/(?:^|\/)v\d+(?:(?:alpha|beta)\d*)?(?:\/openai)?\/(models|chat\/completions|responses|embeddings)\/?$/i)?.[1];
     if (url.protocol !== 'https:' || url.username || url.password || url.hash || !providerOrigins.has(url.origin)
         || !ENDPOINTS.has(endpoint) || url.search) {
         throw new Error('Target is not approved');

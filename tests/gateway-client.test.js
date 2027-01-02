@@ -333,4 +333,27 @@ test('omits messages.name on outbound chat requests and drops optional fields fl
     assert.deepEqual(seenBodies[5].stream_options, { include_usage: true });
     assert.equal(seenBodies[5].reasoning_effort, 'medium');
     assert.equal(seenBodies[5].parallel_tool_calls, false);
+
+    // Responses protocol auto-drops reasoning when error.param is "reasoning" or "reasoning.effort"
+    const respBodies = [];
+    const { client: respClient } = makeClient(async (_url, init) => {
+        const body = JSON.parse(init.body);
+        respBodies.push(body);
+        if (body.reasoning) {
+            return new Response(JSON.stringify({
+                error: { message: 'Unsupported parameter', param: 'reasoning.effort' }
+            }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response('data: {"type":"response.output_text.delta","delta":"响应通过"}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n', {
+            status: 200, headers: { 'Content-Type': 'text/event-stream' },
+        });
+    });
+    const respOut = await respClient.requestChatCompletion({
+        url: 'https://strict.example/api/v1/responses',
+        apiKey: 'key', model: 'resp-model', protocol: 'openai-responses', stream: true, reasoningEffort: 'low',
+        messages: [{ role: 'user', content: 'hi' }],
+    });
+    assert.equal(respOut.content, '响应通过');
+    assert.equal(respBodies.length, 2);
+    assert.equal('reasoning' in respBodies[1], false);
 });

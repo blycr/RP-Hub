@@ -25,6 +25,8 @@ const call = (handler, init = {}) => handler(new Request('https://gateway.exampl
 
 test('requires exact HTTPS site and provider origins', () => {
     assert.equal(validateTarget(`${provider}/v1/responses`, parseConfig(env).providerOrigins).origin, provider);
+    assert.equal(validateTarget(`${provider}/api/paas/v4/chat/completions`, parseConfig(env).providerOrigins).pathname, '/api/paas/v4/chat/completions');
+    assert.equal(validateTarget(`${provider}/v1beta/openai/models`, parseConfig(env).providerOrigins).pathname, '/v1beta/openai/models');
     for (const target of ['http://api.example.com/v1/models', 'https://127.0.0.1/v1/models',
         `${provider}/admin`, `${provider}/v1/models#x`, `${provider}/v1/models?redirect=1`,
         'https://api.example.com@evil.example/v1/models']) {

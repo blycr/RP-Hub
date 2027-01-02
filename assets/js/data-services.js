@@ -1158,6 +1158,11 @@
             hardLimit = metaLimit;
             hardLimitSource = 'metadata';
         }
+        const overrideProbed = Number(override?.probedHardLimit);
+        if (Number.isFinite(overrideProbed) && overrideProbed >= 4096 && overrideProbed <= 10000000) {
+            hardLimit = Math.round(overrideProbed);
+            hardLimitSource = 'probed';
+        }
         const overrideHard = Number(override?.hardLimit);
         if (Number.isFinite(overrideHard) && overrideHard >= 4096 && overrideHard <= 10000000) {
             hardLimit = Math.round(overrideHard);
@@ -1313,9 +1318,9 @@
     const HARD_CAP_HYSTERESIS_RATIO = 0.85;
     const TOKEN_PROBE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
     const TOKEN_PROBE_SAMPLE = [
-        '北方的冬夜来得极早，屋里点着昏黄的油灯。她抬起头看了眼窗外飘落的大雪，轻声道：“别站在门口吹风了，快进来坐下。”',
-        '{"scene":{"location":"main_room","time":"night","mood":"calm"},"status":{"energy":85,"trust":42}}',
-        'Keep character voice, formatting markers, and narrative continuity consistent across long conversations.'
+        '北方的冬夜来得极早，屋里点着昏黄的油灯。窗外大雪落了一夜，青石阶与檐角都被积雪盖得严严实实。她抬起头看了眼门外飘进来的寒气，轻声道：“别站在风口吹着了，先把大氅脱下来暖暖手，茶刚沏好，待会儿还要对一遍明早进城的货单与路引呢。”',
+        '{"scene":{"location":"main_room","time":"night","weather":"snow","mood":"calm"},"status":{"energy":85,"trust":42,"inventory":["tea_cup","ledger","lantern"]}}',
+        'Keep character voice, formatting markers, memory citations, and narrative continuity consistent across long roleplay conversations without drifting into meta commentary.'
     ].join('\n');
 
     const buildProximalFormatAnchor = ({
@@ -2085,7 +2090,15 @@
     const buildExecutableHtmlDocument = (rawHtml) => {
         const metaViewport = '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">';
         const resetStyle = '<style>html,body{margin:0!important;padding:0!important;width:100%!important;height:auto!important;min-height:auto!important;word-wrap:break-word!important;box-sizing:border-box!important;overflow:hidden!important;}::-webkit-scrollbar{display:none;}*,*::before,*::after{box-sizing:inherit!important;}img,video,canvas,svg{max-width:100%!important;height:auto!important;}table{display:block!important;overflow-x:auto!important;max-width:100%!important;}pre{white-space:pre-wrap!important;word-wrap:break-word!important;max-width:100%!important;}.container,.reality-panel,.app-container{max-width:100%!important;width:100%!important;margin:0!important;border-radius:0!important;box-shadow:none!important;border:none!important;height:auto!important;min-height:0!important;}body>div:first-child{margin:0!important;max-width:100%!important;height:auto!important;min-height:0!important;}#app{height:auto!important;min-height:auto!important;}.bottom-safe{display:none!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;}</style>';
-        const jqueryScript = '<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js" defer><\/script>';
+        const resolveLocalVendorUrl = (relativePath) => {
+            try {
+                if (typeof window !== 'undefined' && /^https?:$/i.test(window.location?.protocol || '')) {
+                    return new URL(relativePath, window.location.href).href;
+                }
+            } catch (_) { }
+            return relativePath;
+        };
+        const jqueryScript = `<script src="${resolveLocalVendorUrl('assets/vendor/jquery.min.js')}" defer><\/script>`;
         const scriptShim = `
             <script>
                 window.triggerSlash = function(text) {
@@ -2286,7 +2299,7 @@ ${content}
     };
 
     const findLastFencedUiTemplateMatch = (source) => {
-        const scanner = /<(cot|thinking|thought)\b[^>]*>[\s\S]*?(?:<\/\1>|$)|(^|\r?\n)[ \t]{0,3}(`{3,})[^\n`]*\s*(<ui_template_updates\b[^>]*>[\s\S]*)/gi;
+        const scanner = /<(cot|thinking|think|thought)\b[^>]*>[\s\S]*?(?:<\/\1>|$)|(^|\r?\n)[ \t]{0,3}(`{3,})[^\n`]*\s*(<ui_template_updates\b[^>]*>[\s\S]*)/gi;
         let lastMatch = null;
         let m;
         while ((m = scanner.exec(source)) !== null) {

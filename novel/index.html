@@ -10,13 +10,15 @@
     <script src="../assets/vendor/vue.global.prod.js" data-cfasync="false"></script>
     <!-- Marked for Markdown rendering -->
     <script src="../assets/vendor/marked.umd.js" data-cfasync="false"></script>
+    <script src="../assets/vendor/purify.min.js" data-cfasync="false"></script>
     <script src="../assets/js/built-in-content.js" data-cfasync="false"></script>
     <script src="../assets/js/core-utils.js" data-cfasync="false"></script>
     <script src="../assets/js/api-utils.js" data-cfasync="false"></script>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Ma+Shan+Zheng&display=swap" rel="stylesheet"></noscript>
     
     <link rel="stylesheet" href="../assets/css/theme.css">
     <link rel="stylesheet" href="../assets/vendor/tailwind.css">
@@ -1112,7 +1114,7 @@
     <input type="file" ref="importFileInput" @change="importBook" accept=".txt" class="hidden">
     </div>
 
-   <script>
+   <script data-cfasync="false">
         const { createApp, ref, computed, onMounted, nextTick, watch, onUnmounted } = Vue;
         const { buildApiEndpoint } = window.RPHubApiUtils;
 
@@ -1436,6 +1438,7 @@
                     // 并发调用函数
                     const callAI = async (persona) => {
                         try {
+                            let rawReview = '';
                             await requestNovelCompletion({
                                 model: reviewModel,
                                 messages: [
@@ -1443,7 +1446,11 @@
                                     { role: 'user', content: fullContent }
                                 ],
                                 stream: true
-                            }, content => { reviews.value[persona.id] += content; });
+                            }, content => {
+                                rawReview += content;
+                                reviews.value[persona.id] = stripNovelCot(rawReview);
+                            });
+                            reviews.value[persona.id] = stripNovelCot(rawReview);
                             reviewStatus.value[persona.id] = 'done';
                         } catch (e) {
                             console.error(`${persona.name} 点评失败:`, e);
@@ -1475,10 +1482,19 @@
                     });
                 };
 
-                const renderMarkdown = (text) => marked.parse(text || '');
+                const stripNovelCot = (text) => {
+                    const raw = String(text || '');
+                    return window.RPHubUtils?.parseCot ? window.RPHubUtils.parseCot(raw).main : raw;
+                };
+
+                const sanitizeNovelHtml = (html) => (
+                    window.DOMPurify?.sanitize ? window.DOMPurify.sanitize(String(html || '')) : String(html || '')
+                );
+
+                const renderMarkdown = (text) => sanitizeNovelHtml(marked.parse(stripNovelCot(text || '')));
 
                 const renderChapterContent = (chapter, chapterIndex) => {
-                    const html = marked.parse(chapter.content || '');
+                    const html = sanitizeNovelHtml(marked.parse(stripNovelCot(chapter.content || '')));
                     if (!chapter.isExpanded || !searchResults.value.length) return html;
                     let index = searchResults.value.findIndex(hit => hit.chapterIndex === chapterIndex);
                     if (index < 0) return html;
@@ -2170,7 +2186,9 @@
                     }));
                     availableModels.value = [];
                     globalSettings.value.providers = JSON.parse(JSON.stringify(apiProviders.value));
-                    const activeProvider = apiProviders.value.find(provider => provider.id === parentSettings.apiProviderId)
+                    const currentSelectedId = String(settings.value.providerId || globalSettings.value.activeProviderId || '').trim();
+                    const activeProvider = (currentSelectedId && apiProviders.value.find(provider => provider.id === currentSelectedId))
+                        || apiProviders.value.find(provider => provider.id === parentSettings.apiProviderId)
                         || apiProviders.value.find(provider => provider.apiKey)
                         || null;
                     if (activeProvider) selectApiProvider(activeProvider, false);
@@ -2226,9 +2244,10 @@
                             url: buildApiEndpoint(settings.value.apiUrl, 'models'), apiKey: settings.value.apiKey,
                             sessionId: currentBookId.value || `novel-${settings.value.providerId || 'default'}`
                         });
-                        if (data.data) {
-                            availableModels.value = data.data.sort((a, b) => a.id.localeCompare(b.id));
-                        }
+                        const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+                        availableModels.value = list
+                            .filter(item => item && typeof item.id === 'string' && item.id.trim())
+                            .sort((a, b) => a.id.localeCompare(b.id));
                     } catch (e) {
                         console.error(e);
                         showToast('获取模型列表失败', 'error');
@@ -2451,13 +2470,14 @@
                             ],
                             stream: true
                         });
-                        let content = result.content;
+                        let content = stripNovelCot(result.content);
                         
                         // 清理可能存在的 Markdown 标记
                         content = content.replace(/```json/g, '').replace(/```/g, '').trim();
 
                         try {
                             const comments = JSON.parse(content);
+                            if (!Array.isArray(comments)) throw new Error('comments payload is not an array');
                             const locations = ["北京", "上海", "广东", "浙江", "江苏", "四川", "湖北", "湖南", "山东", "河南", "福建", "安徽", "辽宁", "黑龙江", "吉林", "河北", "山西", "陕西", "甘肃", "青海", "江西", "云南", "贵州", "海南", "内蒙古", "广西", "宁夏", "新疆", "西藏", "重庆", "天津", "香港", "澳门", "台湾", "海外"];
                             const getRandomLocation = () => locations[Math.floor(Math.random() * locations.length)];
 
@@ -2612,12 +2632,12 @@ ${charPrompt}
                                 temperature: 1.0, signal: abortController.value.signal
                             }, content => {
                                 fullContent += content;
-                                streamContent.value = fullContent;
+                                streamContent.value = stripNovelCot(fullContent);
                                 nextTick(() => { if (mainScroll.value) mainScroll.value.scrollTop = mainScroll.value.scrollHeight; });
                             });
 
                             let title = '';
-                            let content = fullContent;
+                            let content = stripNovelCot(fullContent);
                             let summary = '';
 
                             // 提取剧情摘要
@@ -2673,7 +2693,7 @@ ${charPrompt}
                                 isGenerating.value = false;
                             } else {
                                 console.error(e);
-                                alert('生成失败: ' + e.message);
+                                showToast('生成失败: ' + e.message, 'error');
                                 isGenerating.value = false;
                             }
                         }

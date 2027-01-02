@@ -506,7 +506,7 @@
                     const response = await fetch(`${apiRoot}/api/log/token`, {
                         headers: { Authorization: `Bearer ${apiKey}` }
                     });
-                    if (response.status === 404 || response.status === 405 || response.status === 501) {
+                    if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 405 || response.status === 501) {
                         unsupportedQuotaRoots.add(apiRoot);
                         return;
                     }
@@ -518,7 +518,11 @@
                         unsupportedQuotaRoots.add(apiRoot);
                         return;
                     }
-                    const logs = Array.isArray(payload?.data) ? payload.data : (payload?.data?.items || []);
+                    if (!Array.isArray(payload?.data) && !Array.isArray(payload?.data?.items)) {
+                        unsupportedQuotaRoots.add(apiRoot);
+                        return;
+                    }
+                    const logs = Array.isArray(payload?.data) ? payload.data : payload.data.items;
                     const claimedLogs = new Set(tokenUsageHistory.value.map(item => item.usageLogKey).filter(Boolean));
                     const log = logs.filter(item => !claimedLogs.has(getLogKey(item))
                         && Number(item?.type) === 2
@@ -536,6 +540,13 @@
                     return;
                 }
             } catch (error) {
+                if (error instanceof TypeError) {
+                    const apiRoot = String(record.apiUrl || '').replace(/\s+/g, '').replace(/\/+$/, '')
+                        .replace(/\/(?:chat\/completions|responses|embeddings|models)$/i, '')
+                        .replace(/\/v\d+(?:(?:alpha|beta)\d*)?(?:\/openai)?$/i, '');
+                    if (apiRoot) unsupportedQuotaRoots.add(apiRoot);
+                    return;
+                }
                 console.warn('New API usage log fetch failed:', error);
             }
         };

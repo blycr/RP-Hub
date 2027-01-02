@@ -7,7 +7,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![DaisyUI](https://img.shields.io/badge/DaisyUI-5A0EF8?logo=daisyui&logoColor=white)](https://daisyui.com/)
 
-A local-first AI roleplay chat and character card creation web app customized from [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub) (upstream baseline: `2.0.7` / `639b130`). Live site: [https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/).
+A local-first AI roleplay chat and character card creation web app customized from [`STA1N156/RP-Hub`](https://github.com/STA1N156/RP-Hub) (upstream baseline: `2.0.7` / `1a51cdb`). Live site: [https://blycr.github.io/RP-Hub/](https://blycr.github.io/RP-Hub/).
 
 > See [CHANGELOG.md](./CHANGELOG.md) for version history.
 

@@ -541,3 +541,38 @@ test('computeBatchedSummaryCandidateCount holds classic summary boundary steady 
         14,
     );
 });
+
+test('probe sample clears minimum calibration threshold and probedHardLimit stays separate from manual hardLimit', async () => {
+    const { cu } = loadEnv();
+    const probeRes = await cu.probeModelContextAndTokenizer({
+        baseUrl: 'https://relay.example.com',
+        apiKey: 'sk-test',
+        modelId: 'm1',
+        knownContextLimit: 131072,
+        buildApiEndpoint: (base, suffix) => `${base.replace(/\/+$/, '')}/v1/${suffix}`,
+        requestJson: async () => ({ input_tokens: 215 }),
+    });
+    assert.ok(probeRes.sampleBaseTokens >= 150, `expected sampleBaseTokens >= 150, got ${probeRes.sampleBaseTokens}`);
+    const calibrated = cu.updateTokenCalibration(null, {
+        estimatedBaseTokens: probeRes.sampleBaseTokens,
+        actualInputTokens: probeRes.calibratedInputTokens,
+    });
+    assert.ok(calibrated && calibrated.samples === 1 && calibrated.factor > 0);
+
+    // Probed hard limit wins over inferred/metadata, while manual hardLimit wins over probed
+    const probedBudget = cu.resolveModelContextBudget({
+        providerId: 'p1',
+        modelId: 'm1',
+        overrides: { 'p1::m1': { probedHardLimit: 131072 } },
+    });
+    assert.equal(probedBudget.hardLimit, 131072);
+    assert.equal(probedBudget.hardLimitSource, 'probed');
+
+    const manualBudget = cu.resolveModelContextBudget({
+        providerId: 'p1',
+        modelId: 'm1',
+        overrides: { 'p1::m1': { probedHardLimit: 131072, hardLimit: 200000 } },
+    });
+    assert.equal(manualBudget.hardLimit, 200000);
+    assert.equal(manualBudget.hardLimitSource, 'manual');
+});

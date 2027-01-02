@@ -550,4 +550,33 @@ test('novel/index.html uses exact targetOrigin, enforces parent/origin check, an
     });
     assert.equal(settingsRef.value.providerId, 'deepseek');
     assert.equal(settingsRef.value.apiKey, 'sk-fresh');
+
+    // 3) Preserves novel's existing chosen provider when still present in synced snapshot
+    apiProvidersRef.value = [];
+    settingsRef.value.providerId = 'deepseek';
+    context.__novelExports.applyParentProviderUpdate({
+        source: parentWin,
+        origin: 'https://blycr.github.io',
+        data: {
+            type: 'RPHUB_API_SETTINGS_UPDATED',
+            settings: {
+                apiProviderId: 'custom-a',
+                apiProviderKeys: { deepseek: 'sk-ds-updated', 'custom-a': 'sk-a' },
+            },
+            providers: [
+                { id: 'deepseek', name: 'DeepSeek', apiUrl: 'https://api.deepseek.com' },
+                { id: 'custom-a', name: 'Custom A', apiUrl: 'https://a.example/v1' },
+            ],
+        },
+    });
+    assert.equal(settingsRef.value.providerId, 'deepseek');
+    assert.equal(settingsRef.value.apiKey, 'sk-ds-updated');
+});
+
+test('novel/index.html sanitizes markdown via DOMPurify and WORKSHOP_IMPORT_AND_PLAY unlocks on cancel', () => {
+    const appSrc = fs.readFileSync(path.join(__dirname, '../assets/js/app.js'), 'utf8');
+    assert.match(novelHtml, /sanitizeNovelHtml\s*=\s*\(/);
+    assert.match(novelHtml, /window\.DOMPurify\?\.sanitize/);
+    assert.match(novelHtml, /stripNovelCot\s*=\s*\(/);
+    assert.match(appSrc, /if\s*\(!char\)\s*\{\s*event\.source\.postMessage\(\{\s*type:\s*'WORKSHOP_IMPORT_RESULT',\s*cancelled:\s*true\s*\},\s*event\.origin\);\s*return;\s*\}/);
 });

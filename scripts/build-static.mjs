@@ -13,6 +13,7 @@ const copies = [
   ['node_modules/dompurify/dist/purify.min.js', 'assets/vendor/purify.min.js'],
   ['node_modules/sortablejs/Sortable.min.js', 'assets/vendor/Sortable.min.js'],
   ['node_modules/localforage/dist/localforage.min.js', 'assets/vendor/localforage.min.js'],
+  ['node_modules/jquery/dist/jquery.min.js', 'assets/vendor/jquery.min.js'],
 ];
 for (const [from, to] of copies) {
   await copyFile(path.join(root, from), path.join(root, to));
