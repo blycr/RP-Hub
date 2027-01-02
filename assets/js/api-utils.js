@@ -131,10 +131,17 @@
         return fetch(config.url, { ...init, headers });
     };
 
-    const parsePayload = (text, status) => {
+    const parsePayload = (text, status, meta = null) => {
         const data = JSON.parse(text);
         const error = extractApiErrorMessage(data, status);
-        if (error) throw new Error(error);
+        if (error) {
+            const err = new Error(error);
+            if (Number.isFinite(Number(status)) && status !== '' && status !== null) {
+                err.status = Number(status);
+            }
+            if (meta && typeof meta === 'object') Object.assign(err, meta);
+            throw err;
+        }
         return data;
     };
     const readTextContent = value => Array.isArray(value)
@@ -426,9 +433,17 @@
             }
             return result;
         };
-        const accept = rawData => {
-            const data = options.protocol === 'openai-responses'
-                ? toChatResponseEvent(rawData) : rawData;
+        const accept = (rawData, meta = null) => {
+            let data;
+            try {
+                data = options.protocol === 'openai-responses'
+                    ? toChatResponseEvent(rawData) : rawData;
+            } catch (err) {
+                if (meta && typeof meta === 'object' && err && typeof err === 'object') {
+                    Object.assign(err, meta);
+                }
+                throw err;
+            }
             if (!data) return;
             if (streamResponse) {
                 const { choices = [], ...metadata } = data;
@@ -558,7 +573,15 @@
                         done = true;
                         return;
                     }
-                    if (payload.trim()) accept(parsePayload(payload, response.status));
+                    if (payload.trim()) {
+                        const frameMeta = {
+                            status: response.status,
+                            fromSseFrame: true,
+                            hadStreamedContent: Boolean(result.content.trim()),
+                            hadStreamedReasoning: Boolean(result.reasoning.trim())
+                        };
+                        accept(parsePayload(payload, response.status, frameMeta), frameMeta);
+                    }
                 };
                 const readLine = line => {
                     if (done) return;

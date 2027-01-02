@@ -316,3 +316,19 @@ test('findUiTemplateUpdateBlock extracts fenced updates, stops at closing tag, a
     assert.match(appSrc, /const canAutoRepair = hasMainContent && Boolean\(resolveUiTemplateAnalysisModel\(\{ allowFallback: true \}\)\);/);
     assert.match(appSrc, /const hasGeneratedMainContent = Boolean\(assistantMessage && parseMessage\(assistantMessage\)\.main\.trim\(\)\);/);
 });
+
+test('hasClosedUiTemplateUpdateBlock and streaming stall/recovery UX wiring work as expected', () => {
+    const uiUtils = loadUiTemplateUtils();
+    assert.equal(uiUtils.hasClosedUiTemplateUpdateBlock('正文\n<ui_template_updates>{"day":2}</ui_template_updates>'), true);
+    assert.equal(uiUtils.hasClosedUiTemplateUpdateBlock('正文\n```xml\n<ui_template_updates>{"day":2}</ui_template_updates>\n```'), true);
+    assert.equal(uiUtils.hasClosedUiTemplateUpdateBlock('正文\n<ui_template_updates>{"day":2'), false);
+    assert.equal(uiUtils.hasClosedUiTemplateUpdateBlock('纯正文无标签'), false);
+
+    assert.match(appSrc, /canRecoverTrailingStreamError/);
+    assert.match(appSrc, /hasClosedUiTemplateUpdateBlock\(assistantMessage\.content\)/);
+    assert.match(appSrc, /isUpdatingUiVariables/);
+    assert.match(appSrc, /streamStallSeconds/);
+    assert.match(appSrc, /cachedLiveContextBudget/);
+    assert.match(indexHtml, /正在同步状态面板变量/);
+    assert.match(indexHtml, /等待接口继续输出（已暂停/);
+});

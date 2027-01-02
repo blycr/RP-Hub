@@ -2349,6 +2349,11 @@ ${content}
         return findLastFencedUiTemplateMatch(source);
     };
 
+    const hasClosedUiTemplateUpdateBlock = (text) => {
+        const match = findUiTemplateUpdateBlock(text);
+        return Boolean(match && /<\/ui_template_updates\s*>/i.test(match[0]));
+    };
+
     const stripUiTemplateUpdateBlock = (text) => {
         const source = String(text || '');
         const match = findUiTemplateUpdateBlock(source);
@@ -2759,6 +2764,7 @@ ${content}
         createExecutableHtmlIframe,
         findUiTemplateUpdateBlock,
         getUiTemplateValue,
+        hasClosedUiTemplateUpdateBlock,
         inferInitialUiTemplateState,
         normalizeUiTemplate,
         normalizeUiTemplateUpdateList,

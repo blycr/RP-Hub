@@ -357,3 +357,82 @@ test('omits messages.name on outbound chat requests and drops optional fields fl
     assert.equal(respBodies.length, 2);
     assert.equal('reasoning' in respBodies[1], false);
 });
+
+test('marks inline HTTP 200 SSE error frames with streaming metadata while leaving HTTP 500 clean', async () => {
+    const coreSrc = fs.readFileSync(path.join(__dirname, '../assets/js/core-utils.js'), 'utf8');
+    const coreWin = { RPHubBuiltinContent: { prompts: {} } };
+    vm.runInNewContext(coreSrc, {
+        window: coreWin,
+        document: { createElement: () => ({}) },
+        localStorage: { getItem: () => null },
+        console,
+        Object,
+        Array,
+        Set,
+        Map,
+        RegExp,
+        String,
+        Number,
+        Boolean,
+        JSON,
+    });
+
+    const apiSrc = fs.readFileSync(path.join(__dirname, '../assets/js/api-utils.js'), 'utf8');
+    const encoder = new TextEncoder();
+    let mode = 'sse-trailing-error';
+    const win = {
+        sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        RPHubUtils: coreWin.RPHubUtils,
+        RPHubCardUtils: { extractNativeReasoning: () => '', isNativeReasoningPart: () => false },
+    };
+    const fetchMock = async () => {
+        if (mode === 'http-500') {
+            return new Response(JSON.stringify({ error: { message: 'Upstream down' } }), {
+                status: 500, headers: { 'Content-Type': 'application/json' },
+            });
+        }
+        return new Response(new ReadableStream({
+            start(controller) {
+                controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"有效正文"}}]}\n\n'));
+                controller.enqueue(encoder.encode('data: {"error":{"message":"The model provider did not return a valid completion"}}\n\n'));
+                controller.close();
+            },
+        }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    };
+    vm.runInNewContext(apiSrc, {
+        window: win, fetch: fetchMock, URL, Headers, AbortController, TextDecoder,
+        setTimeout, clearTimeout, setInterval, clearInterval, console,
+    });
+
+    let capturedSseErr = null;
+    try {
+        await win.RPHubApiClient.requestChatCompletion({
+            url: 'https://api.example.com/v1/chat/completions',
+            apiKey: 'key', model: 'test-model', stream: true,
+            messages: [{ role: 'user', content: 'hi' }],
+        });
+    } catch (err) {
+        capturedSseErr = err;
+    }
+    assert.ok(capturedSseErr, 'SSE trailing error frame must throw');
+    assert.equal(capturedSseErr.status, 200);
+    assert.equal(capturedSseErr.fromSseFrame, true);
+    assert.equal(capturedSseErr.hadStreamedContent, true);
+    assert.match(capturedSseErr.message, /API Error: 200/);
+    assert.match(capturedSseErr.message, /The model provider did not return a valid completion/);
+
+    mode = 'http-500';
+    let captured500Err = null;
+    try {
+        await win.RPHubApiClient.requestChatCompletion({
+            url: 'https://api.example.com/v1/chat/completions',
+            apiKey: 'key', model: 'test-model', stream: true,
+            messages: [{ role: 'user', content: 'hi' }],
+        });
+    } catch (err) {
+        captured500Err = err;
+    }
+    assert.ok(captured500Err);
+    assert.equal(captured500Err.status, 500);
+    assert.notEqual(captured500Err.fromSseFrame, true);
+});

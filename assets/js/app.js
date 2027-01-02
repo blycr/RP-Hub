@@ -122,6 +122,7 @@ const {
     cloneUiObject,
     createExecutableHtmlIframe,
     findUiTemplateUpdateBlock,
+    hasClosedUiTemplateUpdateBlock,
     inferInitialUiTemplateState,
     normalizeUiTemplate,
     normalizeUiTemplateUpdateList,
@@ -1789,6 +1790,8 @@ const app = createApp({
         const globalUiTemplates = ref([]);
         const recentGenerationTimes = ref([]);
         const currentWaitTime = ref('0.0');
+        const streamStallSeconds = ref(0);
+        let lastStreamActivityAt = 0;
         let waitTimer = null;
         // --- Memory System State ---
         const SUMMARY_EMBEDDING_BATCH_SIZE = 16;
@@ -2134,14 +2137,21 @@ const app = createApp({
         });
         const currentModelProbeSummary = computed(() => String(currentModelTokenCalibration.value?.lastProbeSummary || '').trim());
 
+        let cachedLiveContextBudget = null;
         const liveContextBudget = computed(() => {
             const char = currentCharacter.value;
+            const charUuid = char?.uuid || null;
+            if (isGenerating.value && cachedLiveContextBudget && cachedLiveContextBudget.charUuid === charUuid) {
+                return cachedLiveContextBudget.value;
+            }
             if (!char) {
-                return summarizeContextBudget({
+                const emptyBudget = summarizeContextBudget({
                     sections: {},
                     budget: currentModelContextBudget.value,
                     calibration: currentModelTokenCalibration.value
                 });
+                cachedLiveContextBudget = { charUuid, value: emptyBudget };
+                return emptyBudget;
             }
             const enabledPresetsText = (presets.value || [])
                 .map(normalizePreset)
@@ -2233,7 +2243,7 @@ const app = createApp({
                 recentChatBaseTokens += estimateTextBaseTokens(userInput.value);
             }
 
-            return summarizeContextBudget({
+            const budgetSummary = summarizeContextBudget({
                 sections: {
                     system: estimateTextBaseTokens(charText),
                     worldInfo: worldInfoBaseTokens,
@@ -2244,6 +2254,8 @@ const app = createApp({
                 budget: currentModelContextBudget.value,
                 calibration: currentModelTokenCalibration.value
             });
+            cachedLiveContextBudget = { charUuid, value: budgetSummary };
+            return budgetSummary;
         });
 
         const getHardLimitSourceLabel = (source) => ({
@@ -5487,6 +5499,8 @@ const app = createApp({
                 isReceiving.value = false;
                 isThinking.value = false;
                 currentWaitTime.value = '0.0';
+                streamStallSeconds.value = 0;
+                lastStreamActivityAt = 0;
             };
 
             const msg = chatHistory.value[index];
@@ -5693,9 +5707,17 @@ const app = createApp({
             const startTimer = () => {
                 if (waitTimer) clearInterval(waitTimer);
                 currentWaitTime.value = '0.0';
+                streamStallSeconds.value = 0;
+                lastStreamActivityAt = 0;
                 waitTimer = setInterval(() => {
                     const now = Date.now();
                     currentWaitTime.value = ((now - generationStartTime) / 1000).toFixed(1);
+                    if (isReceiving.value && lastStreamActivityAt > 0 && !activeToolHandoffPending.value && !hasActiveToolInlineWork.value) {
+                        const idleSec = Math.floor((now - lastStreamActivityAt) / 1000);
+                        if (streamStallSeconds.value !== idleSec) streamStallSeconds.value = idleSec;
+                    } else if (streamStallSeconds.value !== 0) {
+                        streamStallSeconds.value = 0;
+                    }
                 }, 100);
             };
             startTimer(); // Start timer immediately upon request initiation
@@ -6006,6 +6028,8 @@ const app = createApp({
 
             const ensureAssistantMessage = (content = '', reasoning = '') => {
                 if (assistantMessage) return assistantMessage;
+                lastStreamActivityAt = Date.now();
+                streamStallSeconds.value = 0;
                 if (continuingAssistantMessage) {
                     assistantMessage = prepareAssistantMessageForAppend(continuingAssistantMessage);
                     if (reasoning) appendAssistantText(assistantMessage, 'reasoning', reasoning);
@@ -6194,6 +6218,8 @@ const app = createApp({
                     ...(extra_content ? { extra_content } : {})
                 }));
                 const prepareRequest = () => {
+                    lastStreamActivityAt = 0;
+                    streamStallSeconds.value = 0;
                     if (inputIndex >= 0) {
                         // UUID 转成零宽字符，每次实际请求（含自动重试）生成新的前缀。
                         const alphabet = '\u200B\u200C\u200D\u2060';
@@ -6224,6 +6250,8 @@ const app = createApp({
                     onDelta: async ({ content: rawContent, reasoning, toolCalls }) => {
                         const content = (!assistantMessage && !String(rawContent).trim()) ? '' : rawContent;
                         if (!content && !reasoning && !toolCalls?.length) return;
+                        lastStreamActivityAt = Date.now();
+                        if (streamStallSeconds.value !== 0) streamStallSeconds.value = 0;
 
                         let seededContent = false;
                         let seededReasoning = false;
@@ -6294,25 +6322,56 @@ const app = createApp({
                     if (recentGenerationTimes.value.length > 5) recentGenerationTimes.value.shift();
                 }
             } catch (error) {
-                generationFailed = true;
-                for (const toolUi of requestToolUis.values()) {
-                    toolUi.status = 'error';
-                    toolUi.error = error.name === 'AbortError' ? '生成已中止' : (error.message || '工具调用未完整返回');
-                }
                 const cancelled = error.name === 'AbortError';
-                const errorMessage = cancelled ? '生成已中止' : (error.message || '生成失败');
-                const targetMessage = assistantMessage || continuingAssistantMessage;
-                if (cancelled) {
-                    wasCancelled = true;
-                    showToast('生成已中止', 'info');
-                    isGenerating.value = false;
-                    isThinking.value = false;
+                let recoveredTrailingStreamError = false;
+                const canRecoverTrailingStreamError = !cancelled
+                    && !requestSignal.aborted
+                    && error?.fromSseFrame === true
+                    && error?.status === 200
+                    && !toolResponse
+                    && requestToolUis.size === 0
+                    && Boolean(assistantMessage)
+                    && Boolean(parseMessage(assistantMessage).main.trim())
+                    && settings.uiTemplateEnabled
+                    && settings.uiTemplateMainModelAnalysis
+                    && activeUiTemplates.value.length > 0
+                    && hasClosedUiTemplateUpdateBlock(assistantMessage.content);
+                if (canRecoverTrailingStreamError) {
+                    const recoveryUiResult = applyMainModelUiTemplateUpdates(assistantMessage, requestModel, { silent: true });
+                    if (recoveryUiResult && !recoveryUiResult.failed) {
+                        recoveredTrailingStreamError = true;
+                        mainModelUiResult = recoveryUiResult;
+                        generatedAssistantMessageId = assistantMessage.id;
+                        const duration = Date.now() - generationStartTime;
+                        recentGenerationTimes.value.push({ id: assistantMessage.id, duration });
+                        if (recentGenerationTimes.value.length > 5) recentGenerationTimes.value.shift();
+                        console.warn('[流尾容错] 接口在流尾返回 HTTP 200 异常帧，但正文与状态面板变量已完整接收并同步:', error.message);
+                        showToast('接口流尾异常，已保留完整正文并同步状态面板', 'warning', 4500);
+                    } else {
+                        delete assistantMessage.uiTemplateAnalysisFailure;
+                        markUiTemplateStatus('idle', '', 0, assistantMessage.id || null);
+                    }
                 }
-                if (targetMessage) {
-                    appendAssistantResponseError(targetMessage, errorMessage);
-                    if (continuingAssistantMessage) activeToolContinuationHasResponse.value = true;
-                } else {
-                    chatHistory.value.push({ role: 'system', name: currentCharacter.value.name, content: errorMessage, skipReveal: true, shouldAnimate: true });
+                if (!recoveredTrailingStreamError) {
+                    generationFailed = true;
+                    for (const toolUi of requestToolUis.values()) {
+                        toolUi.status = 'error';
+                        toolUi.error = cancelled ? '生成已中止' : (error.message || '工具调用未完整返回');
+                    }
+                    const errorMessage = cancelled ? '生成已中止' : (error.message || '生成失败');
+                    const targetMessage = assistantMessage || continuingAssistantMessage;
+                    if (cancelled) {
+                        wasCancelled = true;
+                        showToast('生成已中止', 'info');
+                        isGenerating.value = false;
+                        isThinking.value = false;
+                    }
+                    if (targetMessage) {
+                        appendAssistantResponseError(targetMessage, errorMessage);
+                        if (continuingAssistantMessage) activeToolContinuationHasResponse.value = true;
+                    } else {
+                        chatHistory.value.push({ role: 'system', name: currentCharacter.value.name, content: errorMessage, skipReveal: true, shouldAnimate: true });
+                    }
                 }
             } finally {
                 if (assistantMessage?.content) {
@@ -6344,6 +6403,8 @@ const app = createApp({
                     activeToolContinuationHasResponse.value = false;
                 }
                 abortController.value = null;
+                streamStallSeconds.value = 0;
+                lastStreamActivityAt = 0;
                 if (waitTimer) {
                     clearInterval(waitTimer);
                     waitTimer = null;
@@ -9559,19 +9620,25 @@ const app = createApp({
         });
         // 解析并截断生成的包含 HTML UI 的正文，避免闪屏问题
         const streamingContent = computed(() => {
-            let mainText = stripUiTemplateUpdateBlock(parseCot(chatHistory.value.at(-1)?.content).main);
+            const rawMain = parseCot(chatHistory.value.at(-1)?.content).main;
+            const isUpdatingUiVariables = Boolean(
+                settings.uiTemplateEnabled
+                && settings.uiTemplateMainModelAnalysis
+                && findUiTemplateUpdateBlock(rawMain)
+            );
+            let mainText = stripUiTemplateUpdateBlock(rawMain);
             const imageStart = /image###/i.test(mainText)
                 ? cardUtils.findLastUnprotectedMatch(mainText, /image###/gi)?.index ?? -1 : -1;
             if (imageStart !== -1) {
                 const imageTail = mainText.slice(imageStart + 'image###'.length);
                 if (!imageTail.includes('###') && !/[\r\n]/.test(imageTail)) mainText = mainText.slice(0, imageStart);
             }
-            if (!/[<~`]/.test(mainText)) return { text: mainText, showSpinner: false };
+            if (!/[<~`]/.test(mainText)) return { text: mainText, showSpinner: false, isUpdatingUiVariables };
             // 只暂存未闭合的 UI；完整面板及其后的正文可以继续流式展示。
             const uiTokens = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\r\n]*`|<!--[\s\S]*?(?:-->|$)|<(script|style)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<!doctype\b[^>]*(?:>|$)|<\/?[a-z][\w:-]*(?:[^"'<>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*(>|$)/gi;
             const openTags = [];
             let pendingStart = -1;
-            const waitForUi = index => ({ text: mainText.slice(0, pendingStart < 0 ? index : pendingStart), showSpinner: true });
+            const waitForUi = index => ({ text: mainText.slice(0, pendingStart < 0 ? index : pendingStart), showSpinner: true, isUpdatingUiVariables });
             for (const match of mainText.matchAll(uiTokens)) {
                 const token = match[0];
                 const fence = token.startsWith('```') ? '```' : token.startsWith('~~~') ? '~~~' : '';
@@ -9603,7 +9670,7 @@ const app = createApp({
                     if (!openTags.length) pendingStart = -1;
                 }
             }
-            return pendingStart < 0 ? { text: mainText, showSpinner: false } : waitForUi(pendingStart);
+            return pendingStart < 0 ? { text: mainText, showSpinner: false, isUpdatingUiVariables } : waitForUi(pendingStart);
         });
 
         const switchProfile = (id) => {
@@ -10083,7 +10150,7 @@ const app = createApp({
             showRegexEditor, showWorldInfoEditor, editingRegex, editingWorldInfo, worldInfoKeysText, updateEditingWorldInfoKeys,
             saveWorldInfoSettings: () => setStoredValue('worldinfo_settings', worldInfoSettings)
                 .catch(() => showToast('世界书设置保存失败，请重试', 'error')),
-            worldInfoSettings, prefixCacheGuardedWorldInfoCount, showWorldInfoSettings, showMemorySettings, settingsHelpTopic, showActiveToolSettings, showUiTemplateSettings, estimatedGenerationTime, currentWaitTime,
+            worldInfoSettings, prefixCacheGuardedWorldInfoCount, showWorldInfoSettings, showMemorySettings, settingsHelpTopic, showActiveToolSettings, showUiTemplateSettings, estimatedGenerationTime, currentWaitTime, streamStallSeconds,
             globalConfirmModal,
 
             // User Setup Method

@@ -384,6 +384,8 @@
                                                                 </path>
                                                             </svg>
                                                             <span class="text-sm font-bold truncate">Thinking</span>
+                                                            <span v-if="index === chatHistory.length - 1 && isGenerating && isThinking && streamStallSeconds >= 3"
+                                                                class="ml-2 text-xs font-normal text-gray-400 shrink-0">等待响应 {{ streamStallSeconds }}s…</span>
                                                         </div>
                                                         <svg class="w-3.5 h-3.5 ml-2 opacity-60 chevron" fill="none"
                                                             stroke="currentColor" viewBox="0 0 24 24">
@@ -497,6 +499,13 @@
                                                         <span
                                                             class="text-[16px] font-bold tracking-wider text-blue-600/80">正在构建
                                                             UI 界面</span>
+                                                    </div>
+                                                    <div v-else-if="streamingContent.isUpdatingUiVariables || (streamStallSeconds >= 3 && !isThinking)"
+                                                        class="mt-2 inline-flex items-center gap-2 rounded-lg border border-gray-200/70 bg-white/75 px-3 py-1.5 text-xs text-gray-500">
+                                                        <span class="ui-build-dots scale-75" aria-hidden="true"><i></i><i></i><i></i></span>
+                                                        <span>{{ streamingContent.isUpdatingUiVariables
+                                                            ? (streamStallSeconds >= 3 ? `正在同步状态面板变量（等待接口响应 ${streamStallSeconds}s）…` : '正在同步状态面板变量…')
+                                                            : `等待接口继续输出（已暂停 ${streamStallSeconds}s）…` }}</span>
                                                     </div>
                                                 </template>
                                                 <template v-else>
