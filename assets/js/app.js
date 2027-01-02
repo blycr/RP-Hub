@@ -2071,7 +2071,7 @@ const app = createApp({
             passive_usage: 'usage 自动校准'
         }[mode] || 'usage 自动校准');
 
-        const calibrateModelTokenEstimator = (providerId, modelId, estimatedBaseTokens, actualInputTokens, probeMode = null, lastProbedAt = null) => {
+        const calibrateModelTokenEstimator = (providerId, modelId, estimatedBaseTokens, actualInputTokens, probeMode = null, lastProbedAt = null, lastProbeSummary = null) => {
             const key = buildModelBudgetKey(providerId, modelId);
             if (!modelId || !Number.isFinite(actualInputTokens) || actualInputTokens <= 0) return;
             const currentMap = settings.modelTokenCalibrations && typeof settings.modelTokenCalibrations === 'object'
@@ -2081,12 +2081,16 @@ const app = createApp({
             const updated = updateTokenCalibration(prev, { estimatedBaseTokens, actualInputTokens });
             if (!updated) return;
             const nextProbedAt = Number(lastProbedAt) > 0 ? Number(lastProbedAt) : (Number(prev?.lastProbedAt) || 0);
+            const nextSummary = typeof lastProbeSummary === 'string'
+                ? lastProbeSummary.trim()
+                : String(prev?.lastProbeSummary || '').trim();
             settings.modelTokenCalibrations = {
                 ...currentMap,
                 [key]: {
                     ...updated,
                     probeMode: probeMode || prev?.probeMode || 'passive_usage',
-                    ...(nextProbedAt > 0 ? { lastProbedAt: nextProbedAt } : {})
+                    ...(nextProbedAt > 0 ? { lastProbedAt: nextProbedAt } : {}),
+                    ...(nextSummary ? { lastProbeSummary: nextSummary } : {})
                 }
             };
             saveData({ saveMemories: false, saveCharacters: false });
@@ -2124,6 +2128,7 @@ const app = createApp({
             const key = buildModelBudgetKey(currentChatProviderId.value, settings.model);
             return settings.modelTokenCalibrations?.[key] || null;
         });
+        const currentModelProbeSummary = computed(() => String(currentModelTokenCalibration.value?.lastProbeSummary || '').trim());
 
         const liveContextBudget = computed(() => {
             const char = currentCharacter.value;
@@ -2343,20 +2348,27 @@ const app = createApp({
                     const hasManualHard = Boolean(settings.modelContextBudgets?.[budgetKey]?.hardLimit);
                     if (!hasManualHard) {
                         updateCurrentModelContextBudget({ hardLimit: probe.contextLimit });
+                        notes.push(`识别上限 ${formatContextTokenCount(probe.contextLimit)}（已应用）`);
+                    } else {
+                        notes.push(`识别上限 ${formatContextTokenCount(probe.contextLimit)}（已保留手动上限）`);
                     }
-                    notes.push(`识别上限 ${formatContextTokenCount(probe.contextLimit)}`);
+                } else {
+                    const currentBudget = currentModelContextBudget.value;
+                    notes.push(`接口未返回上限（沿用${getHardLimitSourceLabel(currentBudget.hardLimitSource)} ${formatContextTokenCount(currentBudget.hardLimit)}）`);
                 }
                 if (probe.calibratedInputTokens > 0) {
+                    notes.push(`${getProbeModeLabel(probe.probeMode)}已校准`);
                     calibrateModelTokenEstimator(
                         providerId,
                         modelId,
                         probe.sampleBaseTokens,
                         probe.calibratedInputTokens,
                         probe.probeMode,
-                        probedAt
+                        probedAt,
+                        notes.join('；')
                     );
-                    notes.push(`${getProbeModeLabel(probe.probeMode)}已校准`);
                 } else {
+                    notes.push('无免计费计数端点，沿用对话 usage 自动校准');
                     const currentMap = settings.modelTokenCalibrations && typeof settings.modelTokenCalibrations === 'object'
                         ? settings.modelTokenCalibrations
                         : {};
@@ -2368,11 +2380,11 @@ const app = createApp({
                         [budgetKey]: {
                             ...prev,
                             probeMode: 'passive_usage',
-                            lastProbedAt: probedAt
+                            lastProbedAt: probedAt,
+                            lastProbeSummary: notes.join('；')
                         }
                     };
                     saveData({ saveMemories: false, saveCharacters: false });
-                    notes.push('无免计费计数端点，24 小时内不再重复探测，将沿用对话 usage 自动校准');
                 }
                 showToast(`探测完成：${notes.join(' · ')}`, probe.calibratedInputTokens || probe.contextLimit ? 'success' : 'info', 4000);
             } catch (error) {
@@ -9733,7 +9745,7 @@ const app = createApp({
         return {
             switchProfile, createNewProfile, deleteProfile, userProfiles, activeProfileId, showProfileDropdown,
             streamingContent, stripUiTemplateUpdateBlock, replaceUserNamePlaceholder, replaceUserNamePlaceholderInHtml,
-            currentView, showDescriptionPanel, showModelSelector, modelSelectionTarget, openModelSelector, manualModelProviderId, manualModelId, modelSelectorProviderOptions, manualModelProviderSelectOptions, selectManualModel, showChatModelSelector, showContextBudgetPanel, isProbingModelContext, toggleContextBudgetPanel, probeCurrentModelContext, getProbeModeLabel, currentModelTokenCalibration, liveContextBudget, currentModelContextBudget, customHardLimitInput, customSweetSpotInput, setCurrentModelHardLimit, setCurrentModelSweetSpotRatio, applyCustomModelBudgetInputs, resetCurrentModelContextBudget, getHardLimitSourceLabel, formatContextTokenCount, MODEL_CONTEXT_LIMIT_PRESETS, MODEL_SWEET_SPOT_RATIO_PRESETS, showCharacterEditor, showAddCharacterMenu, showPresetEditor, showUiTemplateEditor,
+            currentView, showDescriptionPanel, showModelSelector, modelSelectionTarget, openModelSelector, manualModelProviderId, manualModelId, modelSelectorProviderOptions, manualModelProviderSelectOptions, selectManualModel, showChatModelSelector, showContextBudgetPanel, isProbingModelContext, toggleContextBudgetPanel, probeCurrentModelContext, getProbeModeLabel, currentModelTokenCalibration, currentModelProbeSummary, liveContextBudget, currentModelContextBudget, customHardLimitInput, customSweetSpotInput, setCurrentModelHardLimit, setCurrentModelSweetSpotRatio, applyCustomModelBudgetInputs, resetCurrentModelContextBudget, getHardLimitSourceLabel, formatContextTokenCount, MODEL_CONTEXT_LIMIT_PRESETS, MODEL_SWEET_SPOT_RATIO_PRESETS, showCharacterEditor, showAddCharacterMenu, showPresetEditor, showUiTemplateEditor,
             showActiveToolEditor,
             showExportModal, exportItems, selectedExportIndices, // Export Modal
             showContextViewerModal, lastContextMessages, lastTriggeredWorldInfos,

@@ -237,8 +237,10 @@ test('structured dual-track memory prompts and Phase 2B UI/app hooks are wired c
     assert.match(appSrc, /appendUiTemplateStateTailBlock\(messages,\s*buildUiTemplateDynamicTailBlock\(\)\)/);
     assert.match(appSrc, /syncBuiltinPreset\(BUILTIN_PRESETS\.strictFormatGuard\)/);
     assert.match(indexHtml, /probeCurrentModelContext/);
-    assert.match(indexHtml, /探测上限\/协议/);
+    assert.match(indexHtml, /探测上限\/计数/);
+    assert.match(indexHtml, /currentModelProbeSummary/);
     assert.match(indexHtml, /probeCurrentModelContext\(\{\s*force:\s*true\s*\}\)/);
+    assert.match(appSrc, /已保留手动上限/);
 });
 
 test('enforceHardCapOnMessages applies 100%->85% hysteresis batch trimming and reuses monotonic anchor cleanly', () => {
