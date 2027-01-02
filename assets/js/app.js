@@ -87,6 +87,7 @@ const {
     escapeXmlAttribute,
     estimateMessagesBaseTokens,
     estimateTextBaseTokens,
+    extractModelContextLimit,
     formatContextTokenCount,
     getChatStats,
     getConversationTurnAtIndexFromSnapshot,
@@ -2310,7 +2311,7 @@ const app = createApp({
             const budgetKey = buildModelBudgetKey(providerId, modelId);
             const matched = availableModels.value.find(m => m && m.id === modelId && m.providerId === providerId);
             const existingCalibration = settings.modelTokenCalibrations?.[budgetKey] || null;
-            const gatewayActive = Boolean(window.RPHubApiClient?.getGatewayConfig?.()?.enabled);
+            const gatewayActive = Boolean(window.RPHubApiClient?.getGatewayStatus?.()?.enabled);
             isProbingModelContext.value = true;
             try {
                 const probedAt = Date.now();

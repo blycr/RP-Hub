@@ -378,6 +378,33 @@ test('probeModelContextAndTokenizer enforces 24h cooldown, remembered endpoint d
     assert.equal(gw.skipped, true);
     assert.equal(gw.skipReason, 'gateway_whitelist');
     assert.equal(gwCalls, 0);
+
+    // 6. chatProtocol 'openai-responses' prioritizes responses_input_tokens even for claude model hints
+    const seenOrder = [];
+    const respOrder = await cu.probeModelContextAndTokenizer({
+        baseUrl: 'https://relay.example.com',
+        apiKey: 'sk-test',
+        modelId: 'claude-sonnet-4',
+        chatProtocol: 'openai-responses',
+        knownContextLimit: 200000,
+        force: true,
+        now,
+        buildApiEndpoint,
+        requestJson: async ({ url }) => {
+            seenOrder.push(url);
+            if (url.endsWith('/responses/input_tokens')) return { input_tokens: 42 };
+            throw new Error('404');
+        },
+    });
+    assert.equal(respOrder.probeMode, 'responses_input_tokens');
+    assert.equal(seenOrder.length, 2);
+    assert.match(seenOrder[1], /\/responses\/input_tokens$/);
+
+    // 7. app.js destructures extractModelContextLimit and reads getGatewayStatus (not getGatewayConfig)
+    const appSource = fs.readFileSync(path.join(__dirname, '../assets/js/app.js'), 'utf8');
+    assert.match(appSource, /const\s*\{[\s\S]*?\bextractModelContextLimit\b[\s\S]*?\}\s*=\s*window\.RPHubContextUtils;/);
+    assert.match(appSource, /window\.RPHubApiClient\?\.getGatewayStatus\?\.\(\)\?\.enabled/);
+    assert.doesNotMatch(appSource, /getGatewayConfig/);
 });
 
 test('UI template static/dynamic split keeps messages[0] byte-identical across turns and registers default-off strictFormatGuard preset', () => {

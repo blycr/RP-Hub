@@ -1506,7 +1506,7 @@
 
     const orderTokenizerProbeCandidates = ({ chatProtocol = '', baseUrl = '', modelId = '' } = {}) => {
         const hint = `${String(baseUrl || '')} ${String(modelId || '')}`.toLowerCase();
-        if (chatProtocol === 'openai_responses') {
+        if (chatProtocol === 'openai-responses' || chatProtocol === 'openai_responses') {
             return ['responses_input_tokens', 'anthropic_count_tokens', 'gemini_count_tokens'];
         }
         if (/anthropic|claude/.test(hint)) {
